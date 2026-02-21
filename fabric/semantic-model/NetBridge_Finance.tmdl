@@ -1,0 +1,375 @@
+/// NetBridge Analytics finance semantic model - DirectLake on Fabric lakehouse
+database NetBridge_Finance
+	compatibilityLevel: 1604
+
+	model NetBridge_Finance
+		culture: en-US
+		defaultPowerBIDataSourceVersion: powerBI_V3
+		sourceQueryCulture: en-US
+		dataAccessOptions
+			legacyRedirects
+			returnErrorValuesAsNull
+
+		table Customers
+
+			/// Count of active customer accounts
+			measure 'Active Customers' = CALCULATE(COUNTROWS(Customers), Customers[is_active] = TRUE())
+				formatString: #,##0
+				displayFolder: Operations
+
+			column customer_id
+				dataType: string
+				isKey
+				isNullable: false
+				sourceColumn: customer_id
+
+			column customer_name
+				dataType: string
+				sourceColumn: customer_name
+
+			column region_id
+				dataType: string
+				sourceColumn: region_id
+
+			column region_name
+				dataType: string
+				sourceColumn: region_name
+
+			column industry
+				dataType: string
+				sourceColumn: industry
+
+			column tier
+				dataType: string
+				sourceColumn: tier
+
+			column contract_start_date
+				dataType: dateTime
+				sourceColumn: contract_start_date
+
+			column contract_end_date
+				dataType: dateTime
+				sourceColumn: contract_end_date
+
+			column account_manager
+				dataType: string
+				sourceColumn: account_manager
+
+			column is_active
+				dataType: boolean
+				sourceColumn: is_active
+
+			partition Customers = entity
+				mode: directLake
+				source
+					entityName: customers
+					schemaName: dbo
+					expressionSource: DatabaseQuery
+
+		table Circuits
+
+			/// Total monthly recurring revenue from active circuits
+			measure 'Monthly Recurring Revenue' = SUM(Circuits[monthly_recurring_revenue])
+				formatString: $#,##0.00
+				displayFolder: Revenue
+
+			/// MRR from circuits not in Active status
+			measure 'Revenue at Risk' = CALCULATE(SUM(Circuits[monthly_recurring_revenue]), Circuits[status] <> "Active")
+				formatString: $#,##0.00
+				displayFolder: Revenue
+
+			/// Count of circuits in Active status
+			measure 'Active Circuits' = CALCULATE(COUNTROWS(Circuits), Circuits[status] = "Active")
+				formatString: #,##0
+				displayFolder: Operations
+
+			/// Total number of circuits
+			measure 'Total Circuits' = COUNTROWS(Circuits)
+				formatString: #,##0
+				displayFolder: Operations
+
+			column circuit_id
+				dataType: string
+				isKey
+				isNullable: false
+				sourceColumn: circuit_id
+
+			column customer_id
+				dataType: string
+				sourceColumn: customer_id
+
+			column customer_name
+				dataType: string
+				sourceColumn: customer_name
+
+			column region_id
+				dataType: string
+				sourceColumn: region_id
+
+			column region_name
+				dataType: string
+				sourceColumn: region_name
+
+			column circuit_type
+				dataType: string
+				sourceColumn: circuit_type
+
+			column bandwidth
+				dataType: string
+				sourceColumn: bandwidth
+
+			column sla_tier_id
+				dataType: string
+				sourceColumn: sla_tier_id
+
+			column sla_tier_name
+				dataType: string
+				sourceColumn: sla_tier_name
+
+			column monthly_recurring_revenue
+				dataType: decimal
+				sourceColumn: monthly_recurring_revenue
+
+			column install_date
+				dataType: dateTime
+				sourceColumn: install_date
+
+			column status
+				dataType: string
+				sourceColumn: status
+
+			column location_a
+				dataType: string
+				sourceColumn: location_a
+
+			column location_b
+				dataType: string
+				sourceColumn: location_b
+
+			partition Circuits = entity
+				mode: directLake
+				source
+					entityName: circuits
+					schemaName: dbo
+					expressionSource: DatabaseQuery
+
+		table Invoices
+
+			/// Total invoiced revenue including tax
+			measure 'Total Revenue' = SUM(Invoices[total_amount])
+				formatString: $#,##0.00
+				displayFolder: Revenue
+
+			/// Total invoiced revenue before tax
+			measure 'Total Base Revenue' = SUM(Invoices[amount])
+				formatString: $#,##0.00
+				displayFolder: Revenue
+
+			/// Total accounts receivable for unpaid invoices
+			measure 'Outstanding AR' = CALCULATE(SUM(Invoices[total_amount]), Invoices[status] = "Sent" || Invoices[status] = "Overdue")
+				formatString: $#,##0.00
+				displayFolder: Revenue
+
+			/// Average days from invoice to payment
+			measure 'Avg Days to Pay' = AVERAGE(Invoices[days_to_pay])
+				formatString: #,##0.0
+				displayFolder: Revenue
+
+			column invoice_id
+				dataType: string
+				isKey
+				isNullable: false
+				sourceColumn: invoice_id
+
+			column circuit_id
+				dataType: string
+				sourceColumn: circuit_id
+
+			column customer_id
+				dataType: string
+				sourceColumn: customer_id
+
+			column customer_name
+				dataType: string
+				sourceColumn: customer_name
+
+			column invoice_date
+				dataType: dateTime
+				sourceColumn: invoice_date
+
+			column due_date
+				dataType: dateTime
+				sourceColumn: due_date
+
+			column amount
+				dataType: decimal
+				sourceColumn: amount
+
+			column tax_amount
+				dataType: decimal
+				sourceColumn: tax_amount
+
+			column total_amount
+				dataType: decimal
+				sourceColumn: total_amount
+
+			column status
+				dataType: string
+				sourceColumn: status
+
+			column payment_date
+				dataType: dateTime
+				sourceColumn: payment_date
+
+			column days_to_pay
+				dataType: int64
+				sourceColumn: days_to_pay
+
+			column billing_period
+				dataType: string
+				sourceColumn: billing_period
+
+			partition Invoices = entity
+				mode: directLake
+				source
+					entityName: invoices
+					schemaName: dbo
+					expressionSource: DatabaseQuery
+
+		table SLA_Tiers
+
+			column sla_tier_id
+				dataType: string
+				isKey
+				isNullable: false
+				sourceColumn: sla_tier_id
+
+			column tier_name
+				dataType: string
+				sourceColumn: tier_name
+
+			column uptime_pct
+				dataType: double
+				sourceColumn: uptime_pct
+
+			column credit_multiplier
+				dataType: double
+				sourceColumn: credit_multiplier
+
+			column mttr_target_hours
+				dataType: int64
+				sourceColumn: mttr_target_hours
+
+			column monthly_premium
+				dataType: decimal
+				sourceColumn: monthly_premium
+
+			partition SLA_Tiers = entity
+				mode: directLake
+				source
+					entityName: sla_tiers
+					schemaName: dbo
+					expressionSource: DatabaseQuery
+
+		table Credits
+
+			/// Total SLA credit amounts issued
+			measure 'Total Credits Issued' = SUM(Credits[credit_amount])
+				formatString: $#,##0.00
+				displayFolder: SLA & Credits
+
+			/// Credits as a percentage of total revenue
+			measure 'Credit Exposure Rate' = DIVIDE([Total Credits Issued], [Total Revenue], 0)
+				formatString: 0.00%
+				displayFolder: SLA & Credits
+
+			/// Total credit amount still pending approval
+			measure 'Pending Credits' = CALCULATE(SUM(Credits[credit_amount]), Credits[status] = "Pending")
+				formatString: $#,##0.00
+				displayFolder: SLA & Credits
+
+			column credit_id
+				dataType: string
+				isKey
+				isNullable: false
+				sourceColumn: credit_id
+
+			column circuit_id
+				dataType: string
+				sourceColumn: circuit_id
+
+			column customer_id
+				dataType: string
+				sourceColumn: customer_id
+
+			column customer_name
+				dataType: string
+				sourceColumn: customer_name
+
+			column incident_id
+				dataType: string
+				sourceColumn: incident_id
+
+			column sla_tier_id
+				dataType: string
+				sourceColumn: sla_tier_id
+
+			column sla_tier_name
+				dataType: string
+				sourceColumn: sla_tier_name
+
+			column credit_amount
+				dataType: decimal
+				sourceColumn: credit_amount
+
+			column credit_date
+				dataType: dateTime
+				sourceColumn: credit_date
+
+			column reason
+				dataType: string
+				sourceColumn: reason
+
+			column status
+				dataType: string
+				sourceColumn: status
+
+			column approved_by
+				dataType: string
+				sourceColumn: approved_by
+
+			partition Credits = entity
+				mode: directLake
+				source
+					entityName: credits
+					schemaName: dbo
+					expressionSource: DatabaseQuery
+
+		relationship Circuits_customer_id_Customers_customer_id
+			relyOnReferentialIntegrity
+			fromColumn: Circuits.customer_id
+			toColumn: Customers.customer_id
+
+		relationship Invoices_circuit_id_Circuits_circuit_id
+			relyOnReferentialIntegrity
+			fromColumn: Invoices.circuit_id
+			toColumn: Circuits.circuit_id
+
+		relationship Credits_circuit_id_Circuits_circuit_id
+			relyOnReferentialIntegrity
+			fromColumn: Credits.circuit_id
+			toColumn: Circuits.circuit_id
+
+		relationship Circuits_sla_tier_id_SLA_Tiers_sla_tier_id
+			relyOnReferentialIntegrity
+			fromColumn: Circuits.sla_tier_id
+			toColumn: SLA_Tiers.sla_tier_id
+
+		/// Connection to NetBridge_Finance lakehouse Delta tables
+		expression DatabaseQuery =
+				let
+				    database = Sql.Database("k2bridgeto5gzn66bhe4.datawarehouse.fabric.microsoft.com", "45a553d2-b296-4372-a87d-5abea9412a31")
+				in
+				    database
+
+		annotation PBI_ProTooling = ["MCP-PBIModeling"]

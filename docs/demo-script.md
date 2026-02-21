@@ -1,0 +1,142 @@
+# NetBridge Analytics — Demo Script
+
+## Narrative
+
+**NetBridge Analytics** is a fictional network services company providing circuits, connectivity, and managed services to enterprise customers. They have two operational data domains:
+
+1. **Finance** — billing, invoices, SLA credits, customer contracts, revenue (stored in a semantic model / DirectLake over a Finance lakehouse)
+2. **Network Operations** — incidents, outages, circuit telemetry, change requests, regions (stored in a SQL endpoint / NetworkOps lakehouse)
+
+An AI orchestrator agent in Azure AI Foundry coordinates two specialized **Fabric Data Agents** to answer questions that may span one or both domains — performing advanced reasoning, correlation, and synthesis automatically.
+
+---
+
+## Architecture Walkthrough
+
+```
+┌─────────────┐
+│  Chat UI    │  (frontend/index.html — served at localhost:8000)
+└─────┬───────┘
+      │  POST /chat
+┌─────▼───────────────────────┐
+│  Orchestrator Agent         │  (Azure AI Agent SDK + FastAPI)
+│  - System prompt routing    │
+│  - Tool-calling (gpt-4o)   │
+└─────┬──────────┬────────────┘
+      │          │
+      ▼          ▼
+┌───────────┐ ┌────────────────┐
+│ Finance   │ │ NetworkOps     │
+│ Data Agent│ │ Data Agent     │
+│ (Semantic │ │ (SQL Endpoint) │
+│  Model)   │ │                │
+└─────┬─────┘ └──────┬─────────┘
+      │               │
+      ▼               ▼
+  DirectLake       Lakehouse
+  (5 tables)      (5 tables)
+```
+
+---
+
+## Demo Flow
+
+### 1. Start the Environment
+
+```bash
+cd c:\dev\DataAgentFoundry
+# Activate Python environment & install deps
+pip install -r orchestrator/requirements.txt
+
+# Start the orchestrator (serves API + frontend)
+cd orchestrator
+python main.py
+```
+
+Open **http://localhost:8000** in browser.
+
+### 2. Finance-Only Questions
+
+> **"Which customers have outstanding invoices over 90 days?"**
+
+Expected behavior:
+- Orchestrator routes to `query_finance_agent` only
+- Returns list of customers with overdue invoices, amounts, and aging
+
+> **"What's total revenue by region this quarter?"**
+
+Expected behavior:
+- Finance agent queries semantic model
+- Returns a table of regions with total MRR / invoiced amounts
+
+### 3. Network Ops-Only Questions
+
+> **"What was our average MTTR for P1 incidents in the West region?"**
+
+Expected behavior:
+- Orchestrator routes to `query_network_ops_agent` only
+- Returns MTTR metrics filtered by priority and region
+
+> **"Show me all open change requests."**
+
+Expected behavior:
+- Network ops agent queries SQL endpoint
+- Returns list of pending change requests
+
+### 4. Cross-Domain Questions (The "Wow" Moment)
+
+> **"Show me all circuits that breached their SLA last quarter and the total credit liability."**
+
+Expected behavior:
+- Orchestrator calls BOTH agents
+- Finance agent: SLA credits, tier definitions
+- Network ops agent: incident/outage data with SLA breach indicators
+- Orchestrator correlates by circuit_id and synthesizes a unified answer
+
+> **"What's our top-10 revenue-at-risk customer list based on recurring outages?"**
+
+Expected behavior:
+- Network ops: customers with most frequent/severe outages
+- Finance: MRR and contract value per customer
+- Orchestrator: ranks by financial exposure and presents combined table
+
+> **"If we improved MTTR by 20%, how much would we save in SLA credits annually?"**
+
+Expected behavior:
+- Both agents queried for current MTTR and credit data
+- Orchestrator performs what-if calculation
+- Presents current vs. projected savings with assumptions stated
+
+### 5. Follow-Up Conversation
+
+The chat maintains session context (`session_id`), so follow-up questions work:
+
+> **"Drill into the top customer from that list"**  
+> **"What circuits do they have and their current telemetry?"**
+
+---
+
+## Key Talking Points
+
+1. **No code changes needed** to add new data domains — just create another Fabric Data Agent and register it as a tool
+2. **Semantic model** gives finance data rich measures (Total Revenue, Overdue %, etc.) without raw SQL
+3. **DirectLake** eliminates data copies — queries go directly to lakehouse parquet files
+4. **The orchestrator decides** which agent(s) to call based on the question — the user never needs to know which system holds the data
+5. **Advanced reasoning** happens in the orchestrator — it's not just passthrough, it correlates and calculates across domains
+
+---
+
+## Sample Data Characteristics
+
+| Domain | Table | ~Rows | Notes |
+|--------|-------|-------|-------|
+| Finance | Customers | 200 | 5 regions, 4 industries |
+| Finance | Circuits | 1500 | 4 types, 4 SLA tiers |
+| Finance | Invoices | 5000 | 12 months of billing |
+| Finance | SLA_Tiers | 4 | Gold/Silver/Bronze/Standard |
+| Finance | Credits | 500 | Linked to incidents |
+| Network | Incidents | 3000 | P1-P4 severity |
+| Network | Outages | 500 | With duration/root cause |
+| Network | Circuit_Telemetry | 10000 | 30 days, 5-min intervals |
+| Network | Change_Requests | 1000 | Maintenance/upgrade/emergency |
+| Network | Regions | 5 | US geographic regions |

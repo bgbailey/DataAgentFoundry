@@ -1,0 +1,31 @@
+{
+  "agents": {
+    "finance": {
+      "id": "1e604743-65fb-40ab-9d9a-71604d6aebd8",
+      "displayName": "NetBridge Finance Agent",
+      "type": "DataAgent",
+      "dataSource": {
+        "type": "SemanticModel",
+        "itemId": "66ab8697-cc19-4aad-82be-fc7ed4af3631",
+        "displayName": "NetBridge_Finance"
+      },
+      "instructions": "Financial analyst for billing, invoices, SLA credits, MRR, and revenue analysis"
+    },
+    "networkOps": {
+      "id": "fefe4fc9-9ec5-4dd0-98c1-7e0110dd09e4",
+      "displayName": "NetBridge NetworkOps Agent",
+      "type": "DataAgent",
+      "dataSource": {
+        "type": "SQLEndpoint",
+        "itemId": "6ff3f2b8-8212-48fa-b2a4-eb0bce90fc4c",
+        "displayName": "NetBridge_NetworkOps"
+      },
+      "instructions": "Network ops analyst for incidents, outages, telemetry, MTTR, and change requests"
+    }
+  },
+  "workspace": {
+    "id": "c234c31f-f732-4875-93aa-25adfc70f703",
+    "displayName": "DataAgentFoundry-Demo"
+  },
+  "setupNotes": "After creating agents via API, connect data sources in Fabric portal: 1) Open each Data Agent, 2) Add the respective data source (semantic model or SQL endpoint), 3) Publish the agent configuration."
+}
