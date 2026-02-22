@@ -70,6 +70,9 @@ A mid-size enterprise network services provider where finance and network ops te
 # 1. Generate synthetic data
 python data/generate_data.py
 
+# 1b. Install orchestrator dependencies (pinned to VM-working versions)
+python -m pip install -r orchestrator/requirements.txt
+
 # 2. Deploy Azure infrastructure
 azd up
 
@@ -79,5 +82,15 @@ cd orchestrator && python main.py
 # 4. Launch frontend
 cd frontend && npm start
 ```
+
+## VM Redeploy (One Command)
+
+When you update `orchestrator/main.py` or `orchestrator/tools.py`, redeploy to the demo VM with:
+
+```powershell
+pwsh -File scripts/redeploy_orchestrator_vm.ps1
+```
+
+This script syncs the two orchestrator files, restarts the server, and verifies VM-local health.
 
 See [PLAN.md](PLAN.md) for the full implementation plan.
