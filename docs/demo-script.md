@@ -146,6 +146,19 @@ The metadata footer shows total processing time, number of tool call rounds, and
 
 ---
 
+## Live Contingency (If Data Agent Returns "Technical Issue")
+
+If a question returns an intermittent retrieval error, keep the demo moving with this pattern:
+
+1. Keep **Show Reasoning** enabled and call out that routing/tool orchestration still executed.
+2. Retry with tighter scope (add explicit time period, region, customer, and top 5 instead of top 10).
+3. Use this presenter line:
+      - "The orchestration path is healthy; this result reflects current source availability for this specific slice of data."
+
+This preserves the demo objective (orchestration + traceability) even when one source is temporarily sparse.
+
+---
+
 ## Sample Data Characteristics
 
 | Domain | Table | ~Rows | Notes |
