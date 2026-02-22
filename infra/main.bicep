@@ -97,6 +97,7 @@ resource aiHub 'Microsoft.MachineLearningServices/workspaces@2024-10-01' = {
     description: 'AI Foundry hub for the NetBridge Analytics orchestrator demo'
     storageAccount: storageAccount.id
     keyVault: keyVault.id
+    publicNetworkAccess: 'Enabled'
   }
 }
 
@@ -130,6 +131,7 @@ resource aiProject 'Microsoft.MachineLearningServices/workspaces@2024-10-01' = {
     friendlyName: 'NetBridge Orchestrator'
     description: 'AI Foundry project for the NetBridge Analytics orchestrator agent'
     hubResourceId: aiHub.id
+    publicNetworkAccess: 'Enabled'
   }
   dependsOn: [openAiConnection]
 }

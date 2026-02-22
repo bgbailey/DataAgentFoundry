@@ -15,6 +15,11 @@
             --border: #e1dfdd;
             --agent-bg: #f0f6ff;
             --user-bg: #e8f5e9;
+            --trace-bg: #fafafa;
+            --finance-color: #107c10;
+            --network-color: #d83b01;
+            --cross-color: #0078d4;
+            --synthesis-color: #8764b8;
         }
 
         * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -36,12 +41,35 @@
             align-items: center;
             gap: 12px;
             box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            z-index: 10;
         }
 
         header svg { width: 32px; height: 32px; fill: white; }
-
         header h1 { font-size: 20px; font-weight: 600; }
         header span { font-size: 13px; opacity: 0.85; }
+
+        .header-right {
+            margin-left: auto;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .toggle-reasoning {
+            background: rgba(255,255,255,0.15);
+            border: 1px solid rgba(255,255,255,0.3);
+            color: white;
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: background 0.2s;
+        }
+        .toggle-reasoning:hover { background: rgba(255,255,255,0.25); }
+        .toggle-reasoning.active { background: rgba(255,255,255,0.3); border-color: white; }
 
         .chat-container {
             flex: 1;
@@ -50,7 +78,7 @@
             display: flex;
             flex-direction: column;
             gap: 16px;
-            max-width: 900px;
+            max-width: 1100px;
             width: 100%;
             margin: 0 auto;
         }
@@ -58,7 +86,7 @@
         .message {
             display: flex;
             gap: 12px;
-            max-width: 85%;
+            max-width: 90%;
             animation: fadeIn 0.3s ease;
         }
 
@@ -85,12 +113,15 @@
         .message.user .avatar { background: #107c10; color: white; }
         .message.agent .avatar { background: var(--primary); color: white; }
 
+        .message-content { flex: 1; min-width: 0; }
+
         .bubble {
             padding: 12px 16px;
             border-radius: 12px;
-            line-height: 1.5;
+            line-height: 1.6;
             font-size: 14px;
             white-space: pre-wrap;
+            word-wrap: break-word;
         }
 
         .message.user .bubble { background: var(--user-bg); border-bottom-right-radius: 4px; }
@@ -99,6 +130,163 @@
         .bubble table { border-collapse: collapse; margin: 8px 0; width: 100%; }
         .bubble th, .bubble td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; font-size: 13px; }
         .bubble th { background: #e8e8e8; font-weight: 600; }
+
+        /* Reasoning Trace Panel */
+        .reasoning-panel {
+            margin-top: 8px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            overflow: hidden;
+            font-size: 13px;
+            display: none;
+        }
+
+        .reasoning-panel.visible { display: block; }
+
+        .reasoning-header {
+            background: linear-gradient(135deg, #f8f8f8, #f0f0f0);
+            padding: 8px 12px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 600;
+            font-size: 12px;
+            color: var(--text-light);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            user-select: none;
+        }
+
+        .reasoning-header:hover { background: #eee; }
+
+        .reasoning-header .chevron {
+            transition: transform 0.2s;
+            font-size: 10px;
+        }
+
+        .reasoning-header.expanded .chevron { transform: rotate(90deg); }
+
+        .reasoning-body {
+            display: none;
+            padding: 0;
+        }
+
+        .reasoning-body.expanded { display: block; }
+
+        .trace-step {
+            padding: 10px 14px;
+            border-bottom: 1px solid #f0f0f0;
+            display: flex;
+            gap: 10px;
+            align-items: flex-start;
+        }
+
+        .trace-step:last-child { border-bottom: none; }
+
+        .trace-icon {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            flex-shrink: 0;
+            color: white;
+        }
+
+        .trace-icon.planning { background: #6b7280; }
+        .trace-icon.routing { background: var(--cross-color); }
+        .trace-icon.finance { background: var(--finance-color); }
+        .trace-icon.network { background: var(--network-color); }
+        .trace-icon.synthesis { background: var(--synthesis-color); }
+        .trace-icon.complete { background: #059669; }
+        .trace-icon.error { background: #dc2626; }
+        .trace-icon.decision { background: #0369a1; }
+
+        .trace-content { flex: 1; min-width: 0; }
+
+        .trace-title {
+            font-weight: 600;
+            font-size: 13px;
+            color: var(--text);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .trace-time {
+            font-size: 11px;
+            color: var(--text-light);
+            font-weight: 400;
+            margin-left: auto;
+            flex-shrink: 0;
+        }
+
+        .trace-detail {
+            margin-top: 4px;
+            font-size: 12px;
+            color: var(--text-light);
+            line-height: 1.5;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+
+        .trace-detail.expandable {
+            max-height: 60px;
+            overflow: hidden;
+            position: relative;
+            cursor: pointer;
+        }
+
+        .trace-detail.expandable::after {
+            content: 'Click to expand';
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: linear-gradient(transparent, var(--surface));
+            padding-top: 20px;
+            text-align: center;
+            font-size: 10px;
+            color: var(--primary);
+            font-weight: 600;
+        }
+
+        .trace-detail.expandable.expanded {
+            max-height: none;
+        }
+
+        .trace-detail.expandable.expanded::after {
+            display: none;
+        }
+
+        .trace-badge {
+            display: inline-block;
+            font-size: 10px;
+            font-weight: 600;
+            padding: 1px 6px;
+            border-radius: 3px;
+            text-transform: uppercase;
+        }
+
+        .trace-badge.finance { background: #e8f5e9; color: var(--finance-color); }
+        .trace-badge.network { background: #fff3e0; color: var(--network-color); }
+        .trace-badge.both { background: #e3f2fd; color: var(--cross-color); }
+
+        .trace-metadata {
+            display: flex;
+            gap: 12px;
+            margin-top: 0;
+            padding: 8px 14px;
+            background: #f8f9fa;
+            border-top: 1px solid #f0f0f0;
+            font-size: 11px;
+            color: var(--text-light);
+        }
+
+        .trace-metadata span { display: flex; align-items: center; gap: 4px; }
 
         .typing-indicator {
             display: flex;
@@ -128,7 +316,7 @@
         }
 
         .input-wrapper {
-            max-width: 900px;
+            max-width: 1100px;
             margin: 0 auto;
             display: flex;
             gap: 12px;
@@ -168,7 +356,7 @@
         button.send:disabled { opacity: 0.5; cursor: not-allowed; }
 
         .sample-questions {
-            max-width: 900px;
+            max-width: 1100px;
             margin: 0 auto;
             padding: 40px 24px;
             text-align: center;
@@ -222,12 +410,19 @@
             <h1>NetBridge Analytics</h1>
             <span>AI Orchestrator — Finance + Network Operations</span>
         </div>
+        <div class="header-right">
+            <button class="toggle-reasoning active" id="toggleReasoning" onclick="toggleReasoningGlobal()">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1a7 7 0 100 14A7 7 0 008 1zm0 1.5a5.5 5.5 0 110 11 5.5 5.5 0 010-11zM7.25 4v5h1.5V4h-1.5zm0 6v1.5h1.5V10h-1.5z"/></svg>
+                Show Reasoning
+            </button>
+        </div>
     </header>
 
     <div class="chat-container" id="chat">
         <div class="sample-questions" id="samples">
             <h2>Ask NetBridge Anything</h2>
-            <p>This AI orchestrator routes your questions across finance and network operations data.</p>
+            <p>This AI orchestrator routes your questions across finance and network operations data.<br>
+            <strong>Toggle "Show Reasoning"</strong> to see how the orchestrator plans, routes, and synthesizes answers.</p>
             <div class="question-grid">
                 <div class="question-card" onclick="askSample(this)">
                     <span class="tag cross">Cross-Domain</span>
@@ -270,6 +465,16 @@
             ? 'http://localhost:8000'
             : '';
         let sessionId = null;
+        let showReasoning = true;
+
+        function toggleReasoningGlobal() {
+            showReasoning = !showReasoning;
+            const btn = document.getElementById('toggleReasoning');
+            btn.classList.toggle('active', showReasoning);
+            document.querySelectorAll('.reasoning-panel').forEach(p => {
+                p.classList.toggle('visible', showReasoning);
+            });
+        }
 
         function askSample(el) {
             const text = el.querySelector('div').textContent;
@@ -282,19 +487,14 @@
             const message = input.value.trim();
             if (!message) return;
 
-            // Hide samples on first message
             const samples = document.getElementById('samples');
             if (samples) samples.remove();
 
-            // Show user message
             addMessage(message, 'user');
             input.value = '';
             input.style.height = 'auto';
 
-            // Show typing indicator
             const typingEl = showTyping();
-
-            // Disable input while waiting
             const sendBtn = document.getElementById('sendBtn');
             sendBtn.disabled = true;
 
@@ -309,10 +509,10 @@
                 typingEl.remove();
 
                 if (data.error) {
-                    addMessage(`Error: ${data.error}`, 'agent');
+                    addMessage(`Error: ${data.error}`, 'agent', data.reasoning_trace);
                 } else {
                     sessionId = data.session_id;
-                    addMessage(data.response, 'agent');
+                    addMessage(data.response, 'agent', data.reasoning_trace, data.metadata);
                 }
             } catch (err) {
                 typingEl.remove();
@@ -323,16 +523,130 @@
             input.focus();
         }
 
-        function addMessage(text, role) {
+        function addMessage(text, role, reasoningTrace, metadata) {
             const chat = document.getElementById('chat');
             const div = document.createElement('div');
             div.className = `message ${role}`;
-            div.innerHTML = `
+
+            let content = `
                 <div class="avatar">${role === 'user' ? 'You' : 'AI'}</div>
-                <div class="bubble">${escapeHtml(text)}</div>
+                <div class="message-content">
+                    <div class="bubble">${formatResponse(text)}</div>
             `;
+
+            if (role === 'agent' && reasoningTrace && reasoningTrace.length > 0) {
+                content += buildReasoningPanel(reasoningTrace, metadata);
+            }
+
+            content += `</div>`;
+            div.innerHTML = content;
             chat.appendChild(div);
             chat.scrollTop = chat.scrollHeight;
+
+            // Wire up expandable details
+            div.querySelectorAll('.trace-detail.expandable').forEach(el => {
+                el.addEventListener('click', () => el.classList.toggle('expanded'));
+            });
+        }
+
+        function buildReasoningPanel(trace, metadata) {
+            const visibleClass = showReasoning ? 'visible' : '';
+            let html = `<div class="reasoning-panel ${visibleClass}">`;
+
+            const hasFinance = trace.some(t => t.agent === 'Finance Agent');
+            const hasNetwork = trace.some(t => t.agent === 'Network Ops Agent');
+            let routingLabel = 'Single Agent';
+            let routingBadge = '';
+            if (hasFinance && hasNetwork) {
+                routingLabel = 'Cross-Domain Query';
+                routingBadge = '<span class="trace-badge both">Both Agents</span>';
+            } else if (hasFinance) {
+                routingLabel = 'Finance Agent Query';
+                routingBadge = '<span class="trace-badge finance">Finance</span>';
+            } else if (hasNetwork) {
+                routingLabel = 'Network Ops Agent Query';
+                routingBadge = '<span class="trace-badge network">Network Ops</span>';
+            }
+
+            html += `
+                <div class="reasoning-header expanded" onclick="toggleReasoningBody(this)">
+                    <span class="chevron">&#9654;</span>
+                    Orchestrator Reasoning &mdash; ${routingLabel} ${routingBadge}
+                </div>
+                <div class="reasoning-body expanded">
+            `;
+
+            for (const step of trace) {
+                const iconClass = getIconClass(step);
+                const icon = getIcon(step);
+                const expandable = step.detail && step.detail.length > 150 ? 'expandable' : '';
+
+                html += `
+                    <div class="trace-step">
+                        <div class="trace-icon ${iconClass}">${icon}</div>
+                        <div class="trace-content">
+                            <div class="trace-title">
+                                ${escapeHtml(step.title)}
+                                ${step.agent ? `<span class="trace-badge ${step.agent === 'Finance Agent' ? 'finance' : 'network'}">${step.agent}</span>` : ''}
+                                <span class="trace-time">${step.timestamp}s</span>
+                            </div>
+                            ${step.detail ? `<div class="trace-detail ${expandable}">${escapeHtml(step.detail)}</div>` : ''}
+                        </div>
+                    </div>
+                `;
+            }
+
+            if (metadata) {
+                html += `
+                    <div class="trace-metadata">
+                        <span>&#9201; ${metadata.total_duration_seconds}s total</span>
+                        <span>&#128260; ${metadata.tool_call_rounds} tool call round${metadata.tool_call_rounds !== 1 ? 's' : ''}</span>
+                        <span>&#129302; ${metadata.model}</span>
+                    </div>
+                `;
+            }
+
+            html += `</div></div>`;
+            return html;
+        }
+
+        function getIconClass(step) {
+            if (step.type === 'orchestrator' || step.type === 'planning') return 'planning';
+            if (step.type === 'routing') {
+                if (step.agent === 'Finance Agent') return 'finance';
+                if (step.agent === 'Network Ops Agent') return 'network';
+                return 'routing';
+            }
+            if (step.type === 'decision') return 'decision';
+            if (step.type === 'data_received') {
+                if (step.agent === 'Finance Agent') return 'finance';
+                if (step.agent === 'Network Ops Agent') return 'network';
+                return 'routing';
+            }
+            if (step.type === 'synthesis') return 'synthesis';
+            if (step.type === 'complete') return 'complete';
+            if (step.type === 'error') return 'error';
+            return 'planning';
+        }
+
+        function getIcon(step) {
+            switch(step.type) {
+                case 'orchestrator':
+                case 'planning': return '&#129504;';
+                case 'routing': return '&#128225;';
+                case 'decision': return '&#128256;';
+                case 'data_received': return '&#128202;';
+                case 'synthesis': return '&#128279;';
+                case 'complete': return '&#10003;';
+                case 'error': return '&#10007;';
+                default: return '&#8226;';
+            }
+        }
+
+        function toggleReasoningBody(header) {
+            header.classList.toggle('expanded');
+            const body = header.nextElementSibling;
+            body.classList.toggle('expanded');
         }
 
         function showTyping() {
@@ -341,9 +655,11 @@
             div.className = 'message agent';
             div.innerHTML = `
                 <div class="avatar">AI</div>
-                <div class="bubble">
-                    <div class="typing-indicator">
-                        <span></span><span></span><span></span>
+                <div class="message-content">
+                    <div class="bubble">
+                        <div class="typing-indicator">
+                            <span></span><span></span><span></span>
+                        </div>
                     </div>
                 </div>
             `;
@@ -352,13 +668,64 @@
             return div;
         }
 
+        function formatResponse(text) {
+            let html = escapeHtml(text);
+            html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+            if (html.includes('|') && html.split('\n').filter(l => l.includes('|')).length >= 3) {
+                html = formatTables(html);
+            }
+            return html;
+        }
+
+        function formatTables(text) {
+            const lines = text.split('\n');
+            let result = [];
+            let inTable = false;
+            let tableLines = [];
+
+            for (const line of lines) {
+                const trimmed = line.trim();
+                if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+                    if (!inTable) {
+                        inTable = true;
+                        tableLines = [];
+                    }
+                    if (!/^\|[\s\-:|]+\|$/.test(trimmed)) {
+                        tableLines.push(trimmed);
+                    }
+                } else {
+                    if (inTable) {
+                        result.push(buildHtmlTable(tableLines));
+                        inTable = false;
+                        tableLines = [];
+                    }
+                    result.push(line);
+                }
+            }
+            if (inTable) {
+                result.push(buildHtmlTable(tableLines));
+            }
+            return result.join('\n');
+        }
+
+        function buildHtmlTable(lines) {
+            if (lines.length === 0) return '';
+            let html = '<table>';
+            lines.forEach((line, i) => {
+                const cells = line.split('|').filter(c => c.trim() !== '');
+                const tag = i === 0 ? 'th' : 'td';
+                html += '<tr>' + cells.map(c => `<${tag}>${c.trim()}</${tag}>`).join('') + '</tr>';
+            });
+            html += '</table>';
+            return html;
+        }
+
         function escapeHtml(text) {
             const div = document.createElement('div');
             div.textContent = text;
             return div.innerHTML;
         }
 
-        // Auto-resize textarea
         document.getElementById('input').addEventListener('input', function() {
             this.style.height = 'auto';
             this.style.height = Math.min(this.scrollHeight, 120) + 'px';

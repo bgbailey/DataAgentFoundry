@@ -57,50 +57,11 @@ async def query_network_ops_agent(question: str) -> str:
 
 
 # Tool schema definitions for the Agent SDK
-TOOL_DEFINITIONS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "query_finance_agent",
-            "description": (
-                "Query the Finance Data Agent for billing, revenue, invoices, "
-                "SLA credits, customer contracts, and financial analysis. "
-                "Use for any question about money, payments, revenue, or credits."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "question": {
-                        "type": "string",
-                        "description": "The financial question to send to the data agent",
-                    }
-                },
-                "required": ["question"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "query_network_ops_agent",
-            "description": (
-                "Query the Network Operations Data Agent for incidents, outages, "
-                "circuit telemetry, MTTR, change requests, and operational analysis. "
-                "Use for any question about network performance, incidents, or maintenance."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "question": {
-                        "type": "string",
-                        "description": "The network operations question to send to the data agent",
-                    }
-                },
-                "required": ["question"],
-            },
-        },
-    },
-]
+# Build a FunctionTool from the actual callables — the SDK introspects
+# the function signatures and docstrings to generate JSON schemas.
+from azure.ai.agents.models import FunctionTool
+
+TOOL_SET = FunctionTool(functions=[query_finance_agent, query_network_ops_agent])
 
 # Map function names to callables
 TOOL_FUNCTIONS: dict[str, Any] = {
