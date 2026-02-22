@@ -6,10 +6,11 @@
       "type": "DataAgent",
       "dataSource": {
         "type": "SemanticModel",
-        "itemId": "66ab8697-cc19-4aad-82be-fc7ed4af3631",
-        "displayName": "NetBridge_Finance"
+        "itemId": "1c19f0fe-cd55-4f11-8b84-0e33dbf5afed",
+        "displayName": "NetBridge_Finance_SM"
       },
-      "instructions": "Financial analyst for billing, invoices, SLA credits, MRR, and revenue analysis"
+      "instructionsFile": "finance-agent-instructions.md",
+      "instructions": "You are the NetBridge Finance Analyst. You query a semantic model with 5 tables (Customers, Circuits, Invoices, SLA_Tiers, Credits) and 11 pre-built DAX measures. Always use the pre-built measures (Active Customers, Monthly Recurring Revenue, Revenue at Risk, Total Revenue, Outstanding AR, Avg Days to Pay, Total Credits Issued, Credit Exposure Rate, Pending Credits) over raw calculations. Include customer_id and circuit_id in results for cross-domain correlation. Format monetary values as $X,XXX.XX."
     },
     "networkOps": {
       "id": "fefe4fc9-9ec5-4dd0-98c1-7e0110dd09e4",
@@ -20,12 +21,13 @@
         "itemId": "6ff3f2b8-8212-48fa-b2a4-eb0bce90fc4c",
         "displayName": "NetBridge_NetworkOps"
       },
-      "instructions": "Network ops analyst for incidents, outages, telemetry, MTTR, and change requests"
+      "instructionsFile": "networkops-agent-instructions.md",
+      "instructions": "You are the NetBridge Network Operations Analyst. You query a Lakehouse SQL endpoint with 5 tables (incidents, outages, circuit_telemetry, change_requests, regions). Always include circuit_id and customer_id in results for cross-domain correlation. Calculate MTTR only from Resolved/Closed incidents. Distinguish planned vs unplanned outages. SLA breach thresholds: Platinum 99.999%/1h, Gold 99.99%/2h, Silver 99.95%/4h, Bronze 99.9%/8h, Basic 99.5%/24h."
     }
   },
   "workspace": {
     "id": "c234c31f-f732-4875-93aa-25adfc70f703",
     "displayName": "DataAgentFoundry-Demo"
   },
-  "setupNotes": "After creating agents via API, connect data sources in Fabric portal: 1) Open each Data Agent, 2) Add the respective data source (semantic model or SQL endpoint), 3) Publish the agent configuration."
+  "setupNotes": "1) Data sources were manually added in the Fabric portal. 2) Paste the instructions from the *-instructions.md files into each agent's instruction field in the Fabric portal. 3) Publish each agent configuration."
 }

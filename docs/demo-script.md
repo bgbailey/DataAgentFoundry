@@ -116,6 +116,25 @@ The chat maintains session context (`session_id`), so follow-up questions work:
 
 ---
 
+### 6. Showcase the Reasoning Panel
+
+The **"Show Reasoning"** toggle in the header reveals how the orchestrator thinks:
+
+1. Click the **Show Reasoning** button in the top-right corner (enabled by default)
+2. Ask a cross-domain question — the reasoning panel appears below each AI response
+3. Walk through the trace steps:
+   - **Planning** (brain icon) — Orchestrator analyzes the question and decides which data domains to query
+   - **Routing** (antenna icon) — Shows which agent is being called and with what sub-question
+   - **Data Received** (chart icon) — Previews the raw data returned from each agent
+   - **Synthesis** (link icon) — Shows how the orchestrator combines, correlates, and reasons across both datasets
+   - **Complete** (checkmark) — Final answer delivered with total duration and tool call rounds
+
+> **Demo tip:** Start with a finance-only question (shows single-agent routing), then ask a cross-domain question (shows multi-agent routing + synthesis). The contrast demonstrates the orchestrator's intelligence.
+
+The metadata footer shows total processing time, number of tool call rounds, and the model used (gpt-4o).
+
+---
+
 ## Key Talking Points
 
 1. **No code changes needed** to add new data domains — just create another Fabric Data Agent and register it as a tool
@@ -123,6 +142,7 @@ The chat maintains session context (`session_id`), so follow-up questions work:
 3. **DirectLake** eliminates data copies — queries go directly to lakehouse parquet files
 4. **The orchestrator decides** which agent(s) to call based on the question — the user never needs to know which system holds the data
 5. **Advanced reasoning** happens in the orchestrator — it's not just passthrough, it correlates and calculates across domains
+6. **Transparent AI** — the reasoning panel shows every step of the orchestrator's decision-making process, making the AI auditable and explainable for stakeholders
 
 ---
 
