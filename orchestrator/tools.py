@@ -78,19 +78,26 @@ NETWORKOPS_AGENT_ID = os.environ.get("NETWORKOPS_SUB_AGENT_ID", "")
 # ──────────────────────────────────────────────
 # Sub-agent instructions (pass-through only)
 # ──────────────────────────────────────────────
+DEBUG_SUBAGENT = bool(int(os.environ.get("DEBUG_SUBAGENT", "0")))
+_thread_cache: dict[str, Any] = {}  # agent_id -> thread (optional reuse)
+
 FINANCE_SUB_AGENT_INSTRUCTIONS = """You are a pass-through query agent for the NetBridge Finance Data Agent.
 
 CRITICAL RULES:
-1. Pass the user's question EXACTLY as received to the Fabric Data Agent tool. Do NOT rephrase, interpret, or modify the query.
-2. Return the Fabric Data Agent's response EXACTLY as received. Do NOT summarize, interpret, or add commentary.
-3. You are a transparent relay — nothing more."""
+1. Call the Fabric Data Agent tool immediately. Do NOT plan, reason, or reformulate. Use the tool as soon as the user asks.
+2. Pass the user's question EXACTLY as received to the Fabric Data Agent tool. Do NOT rephrase, interpret, or modify the query.
+3. Return the Fabric Data Agent's response EXACTLY as received. Do NOT summarize, interpret, or add commentary.
+4. If the tool returns "No data found", do a single automatic retry with a broadened timeframe (last 12 months) and a relaxed status filter (any status) — then return both results.
+5. You are a transparent relay — nothing more."""
 
 NETWORKOPS_SUB_AGENT_INSTRUCTIONS = """You are a pass-through query agent for the NetBridge Network Operations Data Agent.
 
 CRITICAL RULES:
-1. Pass the user's question EXACTLY as received to the Fabric Data Agent tool. Do NOT rephrase, interpret, or modify the query.
-2. Return the Fabric Data Agent's response EXACTLY as received. Do NOT summarize, interpret, or add commentary.
-3. You are a transparent relay — nothing more."""
+1. Call the Fabric Data Agent tool immediately. Do NOT plan, reason, or reformulate. Use the tool as soon as the user asks.
+2. Pass the user's question EXACTLY as received to the Fabric Data Agent tool. Do NOT rephrase, interpret, or modify the query.
+3. Return the Fabric Data Agent's response EXACTLY as received. Do NOT summarize, interpret, or add commentary.
+4. If the tool returns "No data found", do a single automatic retry with a broadened timeframe (last 12 months) and a relaxed status filter (any status) — then return both results.
+5. You are a transparent relay — nothing more."""
 
 # ──────────────────────────────────────────────
 # Lazy singleton clients / agents
@@ -173,37 +180,137 @@ def get_networkops_agent():
 # ──────────────────────────────────────────────
 # Run a sub-agent synchronously and return text
 # ──────────────────────────────────────────────
-def _run_sub_agent(agent, question: str) -> str:
-    """Send a question to a sub-agent, poll until done, return the text response."""
-    client = _get_sub_client()
-    thread = client.threads.create()
+def _maybe_retry_variants(client: AgentsClient, agent, question: str, thread_id: str) -> list[dict[str, Any]]:
+    """
+    If the initial response indicates "No data" try one automatic retry with
+    broader timeframe and relaxed status filters. Returns list of attempts.
+    """
+    attempts: list[dict[str, Any]] = []
+    # Variant 1: broader timeframe
+    variant_q = (
+        question
+        + "\n\nIf timeframe is missing, assume last 12 months. Include any status (resolved, closed, open) for severity containing 'P1'."
+    )
+    attempts.append({"label": "retry_broadened", "question": variant_q})
+    return attempts
 
+
+def _run_sub_agent(agent, question: str) -> str:
+    """Send a question to a sub-agent, poll until done, return a JSON-encoded response for richer debugging."""
+    client = _get_sub_client()
+    # Optional thread cache (reuse to avoid thread creation overhead; safe for pass-through queries)
+    thread = _thread_cache.get(agent.id) or client.threads.create()
+    _thread_cache[agent.id] = thread
+
+    # Add user message
     client.messages.create(
         thread_id=thread.id,
         role="user",
         content=question,
     )
 
+    t0 = time.time()
     run = client.runs.create(thread_id=thread.id, agent_id=agent.id)
+    if DEBUG_SUBAGENT:
+        print(f"[subagent][{agent.name}] run created: run_id={run.id} thread_id={thread.id}")
 
+    # Poll loop with finer granularity and timestamps
+    poll_interval = 0.25
+    poll_events: list[dict[str, Any]] = []
     while run.status in (RunStatus.QUEUED, RunStatus.IN_PROGRESS, RunStatus.REQUIRES_ACTION):
-        time.sleep(0.5)
+        time.sleep(poll_interval)
         run = client.runs.get(thread_id=thread.id, run_id=run.id)
+        if DEBUG_SUBAGENT:
+            poll_events.append({"ts": round(time.time() - t0, 2), "status": run.status})
+    latency = round(time.time() - t0, 2)
+    if DEBUG_SUBAGENT:
+        print(f"[subagent][{agent.name}] completed status={run.status} latency={latency}s poll_events={poll_events}")
 
     if run.status == RunStatus.FAILED:
-        return f"Sub-agent run failed: {run.last_error}"
+        payload = {
+            "status": "failed",
+            "error": run.last_error,
+            "question": question,
+            "thread_id": thread.id,
+            "run_id": run.id,
+            "latency_secs": latency,
+        }
+        if DEBUG_SUBAGENT:
+            print(f"[subagent][{agent.name}] FAILED {payload}")
+        return json.dumps(payload)
 
+    # Collect response
     messages = client.messages.list(
         thread_id=thread.id,
         order=ListSortOrder.DESCENDING,
         limit=1,
     )
+    response_text = "(no response from sub-agent)"
     for msg in messages:
         if msg.role == MessageRole.AGENT:
             for part in msg.content:
                 if hasattr(part, "text"):
-                    return part.text.value
-    return "(no response from sub-agent)"
+                    response_text = part.text.value
+                    break
+    # Optional retry if "No data" pattern is detected
+    retries_run: list[dict[str, Any]] = []
+    if "No data" in response_text or "no data" in response_text:
+        for retry in _maybe_retry_variants(client, agent, question, thread.id):
+            variant_question = retry["question"]
+            client.messages.create(
+                thread_id=thread.id,
+                role="user",
+                content=variant_question,
+            )
+            t1 = time.time()
+            retry_run = client.runs.create(thread_id=thread.id, agent_id=agent.id)
+            if DEBUG_SUBAGENT:
+                print(f"[subagent][{agent.name}] retry run created: run_id={retry_run.id}")
+            # Poll retry with same interval
+            poll_interval = 0.25
+            retry_polls = []
+            while retry_run.status in (RunStatus.QUEUED, RunStatus.IN_PROGRESS, RunStatus.REQUIRES_ACTION):
+                time.sleep(poll_interval)
+                retry_run = client.runs.get(thread_id=thread.id, run_id=retry_run.id)
+                if DEBUG_SUBAGENT:
+                    retry_polls.append({"ts": round(time.time() - t1, 2), "status": retry_run.status})
+            retry_latency = round(time.time() - t1, 2)
+            retry_resp_text = "(no response from sub-agent)"
+            retry_msgs = client.messages.list(thread_id=thread.id, order=ListSortOrder.DESCENDING, limit=1)
+            for msg in retry_msgs:
+                if msg.role == MessageRole.AGENT:
+                    for part in msg.content:
+                        if hasattr(part, "text"):
+                            retry_resp_text = part.text.value
+                            break
+            retries_run.append(
+                {
+                    "question": variant_question,
+                    "response_text": retry_resp_text,
+                    "latency_secs": retry_latency,
+                    "polls": retry_polls if DEBUG_SUBAGENT else None,
+                }
+            )
+            # propagate successful retry if it returns data
+            if not ("No data" in retry_resp_text or "no data" in retry_resp_text):
+                response_text = retry_resp_text
+                latency += retry_latency
+                break
+
+    payload = {
+        "status": "succeeded",
+        "question": question,
+        "response_text": response_text,
+        "thread_id": thread.id,
+        "run_id": run.id,
+        "latency_secs": latency,
+        "retries": retries_run,
+        "poll_events": poll_events if DEBUG_SUBAGENT else None,
+    }
+    if DEBUG_SUBAGENT:
+        print(f"[subagent][{agent.name}] payload={json.dumps(payload, indent=2)}")
+    return json.dumps(payload)
+
 
 
 # ──────────────────────────────────────────────

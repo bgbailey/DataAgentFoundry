@@ -99,6 +99,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Warm-up sub-agents at startup to avoid cold start latency on first user call
+@app.on_event("startup")
+async def warm_up_agents():
+    try:
+        from tools import query_finance_agent, query_network_ops_agent  # local import to avoid circulars
+        async def _warm():
+            await asyncio.gather(
+                query_finance_agent("Warm-up: quick ping"),
+                query_network_ops_agent("Warm-up: quick ping"),
+            )
+        asyncio.create_task(_warm())
+        print("[main] Warm-up tasks scheduled for sub-agents")
+    except Exception as exc:
+        print(f"[main] Warm-up skipped due to: {exc}")
+
 # ──────────────────────────────────────────────
 # Agent SDK setup (lazy init)
 # ──────────────────────────────────────────────
@@ -264,10 +279,34 @@ async def chat(request: Request):
                         result = f"Unknown tool: {fn_name}"
                     call_duration = round(time.time() - call_start, 2)
 
-                    # Truncate result for trace display (keep full for agent)
+                    # Allow sub-agent tools to return JSON envelopes (with question, latency, retries)
                     result_str = str(result)
-                    trace_preview = result_str[:500] + "..." if len(result_str) > 500 else result_str
+                    parsed = None
+                    parsed_detail = result_str
+                    tool_prompt = fn_args.get("question", str(fn_args))
+                    try:
+                        parsed = json.loads(result_str)
+                        parsed_detail = parsed.get("response_text") or parsed.get("response") or result_str
+                        tool_prompt = parsed.get("question", tool_prompt)
+                    except Exception:
+                        parsed = None
+                        parsed_detail = result_str
 
+                    trace_preview = parsed_detail[:500] + "..." if len(str(parsed_detail)) > 500 else parsed_detail
+
+                    # Log the exact prompt sent to the data agent
+                    reasoning_trace.append({
+                        "step": f"tool_request_{tool_call_round}",
+                        "type": "tool_request",
+                        "title": f"Query sent to {agent_label}",
+                        "detail": tool_prompt,
+                        "agent": agent_label,
+                        "latency_seconds": call_duration,
+                        "timestamp": round(time.time() - start_time, 2),
+                    })
+
+                    # Capture the data agent's raw response (truncated for UI)
+                    debugging_info = parsed if isinstance(parsed, dict) else None
                     reasoning_trace.append({
                         "step": f"tool_response_{tool_call_round}",
                         "type": "data_received",
@@ -275,9 +314,21 @@ async def chat(request: Request):
                         "detail": trace_preview,
                         "agent": agent_label,
                         "duration_seconds": call_duration,
-                        "full_length": len(result_str),
+                        "full_length": len(str(parsed_detail)),
                         "timestamp": round(time.time() - start_time, 2),
+                        "debug": debugging_info,
                     })
+
+                    # If we have poll_events, add a lightweight timeline entry for transparency
+                    if debugging_info and debugging_info.get("poll_events"):
+                        reasoning_trace.append({
+                            "step": f"tool_response_timeline_{tool_call_round}",
+                            "type": "data_received",
+                            "title": f"{agent_label} poll timeline",
+                            "detail": debugging_info.get("poll_events"),
+                            "agent": agent_label,
+                            "timestamp": round(time.time() - start_time, 2),
+                        })
 
                     tool_outputs.append(
                         ToolOutput(tool_call_id=tool_call.id, output=result_str)
