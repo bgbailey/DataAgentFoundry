@@ -32,6 +32,19 @@ async def main():
     fin_resp = await query_finance_agent(q_fin)
     _print("Finance", fin_resp)
 
+    # Optional MCP path tests
+    from orchestrator.tools import query_finance_agent_mcp, query_network_ops_agent_mcp  # type: ignore
+    try:
+        net_mcp = await query_network_ops_agent_mcp(q_net)
+        _print("NetworkOps_MCP", net_mcp)
+    except Exception as exc:
+        print(f"[warn] MCP network ops call failed: {exc}")
+    try:
+        fin_mcp = await query_finance_agent_mcp(q_fin)
+        _print("Finance_MCP", fin_mcp)
+    except Exception as exc:
+        print(f"[warn] MCP finance call failed: {exc}")
+
 
 if __name__ == "__main__":
     asyncio.run(main())

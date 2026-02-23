@@ -19,6 +19,13 @@ import time
 from typing import Any
 from contextvars import ContextVar, Token
 
+try:
+    from mcp_client import call_fabric_tool, list_tools  # MCP direct call
+except ImportError:
+    # MCP dependency may be optional; guard for environments where it's not installed yet
+    call_fabric_tool = None
+    list_tools = None
+
 from azure.identity import DefaultAzureCredential
 from azure.ai.agents import AgentsClient
 from azure.ai.agents.models import (
@@ -79,6 +86,7 @@ NETWORKOPS_AGENT_ID = os.environ.get("NETWORKOPS_SUB_AGENT_ID", "")
 # Sub-agent instructions (pass-through only)
 # ──────────────────────────────────────────────
 DEBUG_SUBAGENT = bool(int(os.environ.get("DEBUG_SUBAGENT", "0")))
+USE_THREAD_CACHE = bool(int(os.environ.get("USE_THREAD_CACHE", "0")))
 _thread_cache: dict[str, Any] = {}  # agent_id -> thread (optional reuse)
 
 FINANCE_SUB_AGENT_INSTRUCTIONS = """You are a pass-through query agent for the NetBridge Finance Data Agent.
@@ -198,9 +206,12 @@ def _maybe_retry_variants(client: AgentsClient, agent, question: str, thread_id:
 def _run_sub_agent(agent, question: str) -> str:
     """Send a question to a sub-agent, poll until done, return a JSON-encoded response for richer debugging."""
     client = _get_sub_client()
-    # Optional thread cache (reuse to avoid thread creation overhead; safe for pass-through queries)
-    thread = _thread_cache.get(agent.id) or client.threads.create()
-    _thread_cache[agent.id] = thread
+    # Optional thread cache (disabled by default to avoid context carryover). Use USE_THREAD_CACHE=1 to enable.
+    if USE_THREAD_CACHE:
+        thread = _thread_cache.get(agent.id) or client.threads.create()
+        _thread_cache[agent.id] = thread
+    else:
+        thread = client.threads.create()
 
     # Add user message
     client.messages.create(
@@ -212,7 +223,7 @@ def _run_sub_agent(agent, question: str) -> str:
     t0 = time.time()
     run = client.runs.create(thread_id=thread.id, agent_id=agent.id)
     if DEBUG_SUBAGENT:
-        print(f"[subagent][{agent.name}] run created: run_id={run.id} thread_id={thread.id}")
+        print(f"[subagent][{agent.name}] run created: run_id={run.id} thread_id={thread.id} question={question}")
 
     # Poll loop with finer granularity and timestamps
     poll_interval = 0.25
@@ -272,8 +283,7 @@ def _run_sub_agent(agent, question: str) -> str:
             while retry_run.status in (RunStatus.QUEUED, RunStatus.IN_PROGRESS, RunStatus.REQUIRES_ACTION):
                 time.sleep(poll_interval)
                 retry_run = client.runs.get(thread_id=thread.id, run_id=retry_run.id)
-                if DEBUG_SUBAGENT:
-                    retry_polls.append({"ts": round(time.time() - t1, 2), "status": retry_run.status})
+                retry_polls.append({"ts": round(time.time() - t1, 2), "status": str(retry_run.status)})
             retry_latency = round(time.time() - t1, 2)
             retry_resp_text = "(no response from sub-agent)"
             retry_msgs = client.messages.list(thread_id=thread.id, order=ListSortOrder.DESCENDING, limit=1)
@@ -288,7 +298,7 @@ def _run_sub_agent(agent, question: str) -> str:
                     "question": variant_question,
                     "response_text": retry_resp_text,
                     "latency_secs": retry_latency,
-                    "polls": retry_polls if DEBUG_SUBAGENT else None,
+                    "polls": retry_polls,
                 }
             )
             # propagate successful retry if it returns data
@@ -305,8 +315,10 @@ def _run_sub_agent(agent, question: str) -> str:
         "run_id": run.id,
         "latency_secs": latency,
         "retries": retries_run,
-        "poll_events": poll_events if DEBUG_SUBAGENT else None,
+        "poll_events": poll_events,
+        "tool_path": "sub_agent",
     }
+
     if DEBUG_SUBAGENT:
         print(f"[subagent][{agent.name}] payload={json.dumps(payload, indent=2)}")
     return json.dumps(payload)
@@ -368,9 +380,62 @@ async def query_network_ops_agent(question: str) -> str:
 # Exports (same interface main.py already uses)
 # ──────────────────────────────────────────────
 
-TOOL_SET = FunctionTool(functions=[query_finance_agent, query_network_ops_agent])
+# ──────────────────────────────────────────────
+# MCP direct call helpers (optional faster path)
+# ──────────────────────────────────────────────
+# Toggle via env: USE_MCP_DIRECT=1
+USE_MCP_DIRECT = bool(int(os.environ.get("USE_MCP_DIRECT", "0")))
+# Tool names per Fabric MCP server docs. Adjust if different.
+MCP_FINANCE_TOOL = os.environ.get("FABRIC_MCP_FINANCE_TOOL", "ask_data_agent")
+MCP_NETWORKOPS_TOOL = os.environ.get("FABRIC_MCP_NETWORKOPS_TOOL", "ask_data_agent")
+
+async def _wrap_mcp_call(tool_name: str, question: str) -> str:
+    if not call_fabric_tool:
+        return json.dumps({"status": "failed", "error": "MCP client not installed", "question": question, "tool_path": "mcp"})
+    payload = {"query": question}
+    result = await call_fabric_tool(tool_name, payload)
+    # Normalize response_text for consistency
+    try:
+        parsed = json.loads(result)
+    except Exception:
+        parsed = {"raw": result}
+    if isinstance(parsed, dict) and "response_text" not in parsed:
+        # best effort: pick first string field
+        for k, v in parsed.items():
+            if isinstance(v, str):
+                parsed["response_text"] = v
+                break
+    parsed["tool_path"] = "mcp"
+    return json.dumps(parsed, default=str)
+
+
+async def query_finance_agent_mcp(question: str) -> str:
+    """Call Fabric Finance Data Agent directly via MCP."""
+    try:
+        return await _wrap_mcp_call(MCP_FINANCE_TOOL, question)
+    except Exception as exc:
+        return json.dumps({"status": "failed", "error": str(exc), "question": question, "tool_path": "mcp"})
+
+async def query_network_ops_agent_mcp(question: str) -> str:
+    """Call Fabric NetworkOps Data Agent directly via MCP."""
+    try:
+        return await _wrap_mcp_call(MCP_NETWORKOPS_TOOL, question)
+    except Exception as exc:
+        return json.dumps({"status": "failed", "error": str(exc), "question": question, "tool_path": "mcp"})
+
+# Combined tool set: include MCP tools to expose both paths
+TOOL_SET = FunctionTool(
+    functions=[
+        query_finance_agent,
+        query_network_ops_agent,
+        query_finance_agent_mcp,
+        query_network_ops_agent_mcp,
+    ]
+)
 
 TOOL_FUNCTIONS: dict[str, Any] = {
     "query_finance_agent": query_finance_agent,
     "query_network_ops_agent": query_network_ops_agent,
+    "query_finance_agent_mcp": query_finance_agent_mcp,
+    "query_network_ops_agent_mcp": query_network_ops_agent_mcp,
 }

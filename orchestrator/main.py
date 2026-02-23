@@ -57,9 +57,13 @@ ORCHESTRATOR_AGENT_ID = os.environ.get("ORCHESTRATOR_AGENT_ID", "")
 SYSTEM_PROMPT = """You are the NetBridge Analytics Orchestrator — an AI assistant for a network services company. You coordinate between two specialized data agents to answer questions that may span finance and network operations.
 
 ## Your Capabilities
-You have access to two tools:
-1. **query_finance_agent** — Queries billing, invoice, revenue, SLA credit, and customer contract data from a semantic model.
-2. **query_network_ops_agent** — Queries incident tickets, outage events, circuit telemetry (latency, packet loss, jitter), MTTR, and change request data from a lakehouse.
+You have access to four tools:
+1. **query_finance_agent_mcp** — MCP direct call to Fabric Finance Data Agent (fastest path; no LLM hop).
+2. **query_network_ops_agent_mcp** — MCP direct call to Fabric NetworkOps Data Agent (fastest path; no LLM hop).
+3. **query_finance_agent** — LLM sub-agent (gpt-4o) → Fabric Finance Data Agent (semantic model). Use as fallback.
+4. **query_network_ops_agent** — LLM sub-agent (gpt-4o) → Fabric NetworkOps Data Agent (lakehouse/SQL). Use as fallback.
+
+Prefer MCP tools first. If MCP fails, fall back to sub-agent tools automatically.
 
 ## Routing Rules
 - **Finance-only questions** (revenue, invoices, credits, billing, contracts): Use query_finance_agent only.
@@ -100,15 +104,32 @@ app.add_middleware(
 )
 
 # Warm-up sub-agents at startup to avoid cold start latency on first user call
+# NOTE: on_event is deprecated; fine for our demo. Consider FastAPI lifespan for production.
 @app.on_event("startup")
 async def warm_up_agents():
     try:
-        from tools import query_finance_agent, query_network_ops_agent  # local import to avoid circulars
+        from tools import (
+            query_finance_agent,
+            query_network_ops_agent,
+            query_finance_agent_mcp,
+            query_network_ops_agent_mcp,
+        )  # local import to avoid circulars
         async def _warm():
-            await asyncio.gather(
-                query_finance_agent("Warm-up: quick ping"),
-                query_network_ops_agent("Warm-up: quick ping"),
-            )
+            # Use a neutral warm-up prompt that won't confuse later context
+            # Warm both paths: MCP and sub-agent (in parallel). Guard MCP path in case it's not configured yet.
+            tasks = []
+            try:
+                tasks.append(query_finance_agent("Warm-up: status check"))
+                tasks.append(query_network_ops_agent("Warm-up: status check"))
+            except Exception as exc:
+                print(f"[main] sub-agent warm-up skipped: {exc}")
+            try:
+                tasks.append(query_finance_agent_mcp("Warm-up: status check"))
+                tasks.append(query_network_ops_agent_mcp("Warm-up: status check"))
+            except Exception as exc:
+                print(f"[main] MCP warm-up skipped: {exc}")
+            if tasks:
+                await asyncio.gather(*tasks)
         asyncio.create_task(_warm())
         print("[main] Warm-up tasks scheduled for sub-agents")
     except Exception as exc:
@@ -273,11 +294,33 @@ async def chat(request: Request):
                     agent_label = "Finance Data Agent" if "finance" in fn_name else "Network Ops Data Agent"
 
                     call_start = time.time()
-                    if fn_name in TOOL_FUNCTIONS:
-                        result = await TOOL_FUNCTIONS[fn_name](**fn_args)
+                    # Prefer MCP tools first if requested by env or prompt
+                    prefer_mcp = bool(os.environ.get("USE_MCP_DIRECT", "0") == "1")
+                    fn_key = fn_name
+                    if prefer_mcp:
+                        # Try MCP tool variant first if available
+                        mcp_variant = f"{fn_name}_mcp" if not fn_name.endswith("_mcp") else fn_name
+                        if mcp_variant in TOOL_FUNCTIONS:
+                            fn_key = mcp_variant
+                    if fn_key in TOOL_FUNCTIONS:
+                        result = await TOOL_FUNCTIONS[fn_key](**fn_args)
                     else:
                         result = f"Unknown tool: {fn_name}"
                     call_duration = round(time.time() - call_start, 2)
+
+                    # If MCP path failed, fallback to sub-agent path
+                    try:
+                        parsed_result = json.loads(str(result)) if isinstance(result, str) else result
+                    except Exception:
+                        parsed_result = None
+                    if fn_key.endswith("_mcp") and parsed_result and parsed_result.get("status") == "failed":
+                        subagent_key = fn_name  # original non-mcp name
+                        if subagent_key in TOOL_FUNCTIONS:
+                            call_start_fb = time.time()
+                            result = await TOOL_FUNCTIONS[subagent_key](**fn_args)
+                            call_duration = round(time.time() - call_start_fb, 2)
+                            fn_key = subagent_key  # update for trace
+
 
                     # Allow sub-agent tools to return JSON envelopes (with question, latency, retries)
                     result_str = str(result)
@@ -307,6 +350,23 @@ async def chat(request: Request):
 
                     # Capture the data agent's raw response (truncated for UI)
                     debugging_info = parsed if isinstance(parsed, dict) else None
+                    # Surface MCP vs sub-agent path in trace
+                    if fn_key.endswith("_mcp"):
+                        reasoning_trace.append({
+                            "step": f"tool_path_{tool_call_round}",
+                            "type": "tool_request",
+                            "title": "Routing via MCP",
+                            "detail": fn_key,
+                            "timestamp": round(time.time() - start_time, 2),
+                        })
+                    else:
+                        reasoning_trace.append({
+                            "step": f"tool_path_{tool_call_round}",
+                            "type": "tool_request",
+                            "title": "Routing via sub-agent",
+                            "detail": fn_key,
+                            "timestamp": round(time.time() - start_time, 2),
+                        })
                     reasoning_trace.append({
                         "step": f"tool_response_{tool_call_round}",
                         "type": "data_received",
@@ -321,11 +381,30 @@ async def chat(request: Request):
 
                     # If we have poll_events, add a lightweight timeline entry for transparency
                     if debugging_info and debugging_info.get("poll_events"):
+                        # Format poll events into a human-readable string to avoid `[object Object]` in UI
+                        poll_events = debugging_info.get("poll_events", [])
+                        formatted_events = []
+                        for ev in poll_events:
+                            ts = ev.get("ts", "?")
+                            status = ev.get("status", "?")
+                            formatted_events.append(f"{ts}s: {status}")
+                        timeline_str = " | ".join(formatted_events)
                         reasoning_trace.append({
                             "step": f"tool_response_timeline_{tool_call_round}",
                             "type": "data_received",
                             "title": f"{agent_label} poll timeline",
-                            "detail": debugging_info.get("poll_events"),
+                            "detail": timeline_str,
+                            "agent": agent_label,
+                            "timestamp": round(time.time() - start_time, 2),
+                        })
+
+                    # Surface MCP result raw if present
+                    if debugging_info and debugging_info.get("tool_path") == "mcp":
+                        reasoning_trace.append({
+                            "step": f"tool_response_raw_{tool_call_round}",
+                            "type": "data_received",
+                            "title": f"{agent_label} MCP raw response",
+                            "detail": json.dumps(debugging_info, default=str)[:2000],
                             "agent": agent_label,
                             "timestamp": round(time.time() - start_time, 2),
                         })

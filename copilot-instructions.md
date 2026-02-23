@@ -16,10 +16,13 @@ When the user says **"start the demo"** or **"run the demo"**, execute this exac
    - `Get-Process -Name python -ErrorAction SilentlyContinue | Stop-Process -Force`
 2. Activate the virtual environment:
    - `& .venv/Scripts/Activate.ps1`
-3. Start the server (background):
+3. (Optional) Enable direct MCP path for speed (if the Fabric MCP server is installed):
+   - `set USE_MCP_DIRECT=1`
+   - `set FABRIC_MCP_CMD=["fabric-data-agent-mcp-server", "--workspace-id", "<workspaceId>", "--agent-id", "<agentId>"]`
+4. Start the server (background):
    - `cd orchestrator; python main.py`
    - Server starts on `http://localhost:8000`
-4. Verify health:
+5. Verify health:
    - `curl.exe -s http://localhost:8000/health`
    - Expected: `{"status":"healthy","agent":"NetBridge Analytics Orchestrator"}`
 5. Open the web UI:

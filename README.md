@@ -73,6 +73,15 @@ A mid-size enterprise network services provider where finance and network ops te
 
 ## Quick Start
 
+### MCP (direct Fabric Data Agent) path
+- Install MCP client dependency: `pip install mcp`
+- Configure command (env var `FABRIC_MCP_CMD`) pointing to Fabric Data Agent MCP server. Example:
+  ```powershell
+  $env:FABRIC_MCP_CMD = '["fabric-data-agent-mcp-server", "--workspace-id", "<workspaceId>", "--agent-id", "<agentId>"]'
+  ```
+- Start orchestrator (see below). It will prefer MCP tools when `USE_MCP_DIRECT=1`.
+
+
 ```bash
 # 1. Create and activate virtual environment
 python -m venv .venv
@@ -89,6 +98,8 @@ python main.py
 ```
 
 Or just tell Copilot: **"start the demo"** — see [copilot-instructions.md](copilot-instructions.md).
+
+> 🔧 Speed tip: set `USE_MCP_DIRECT=1` to bypass gpt-4o sub-agent hops and call the Fabric Data Agent via MCP directly. Keep `query_*_agent` as fallback.
 
 ## Key Constraints
 
