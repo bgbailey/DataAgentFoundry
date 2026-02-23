@@ -16,31 +16,30 @@ When the user says **"start the demo"** or **"run the demo"**, execute this exac
    - `Get-Process -Name python -ErrorAction SilentlyContinue | Stop-Process -Force`
 2. Activate the virtual environment:
    - `& .venv/Scripts/Activate.ps1`
-3. (Optional) Enable direct MCP path for speed (if the Fabric MCP server is installed):
-   - `set USE_MCP_DIRECT=1`
-   - `set FABRIC_MCP_CMD=["fabric-data-agent-mcp-server", "--workspace-id", "<workspaceId>", "--agent-id", "<agentId>"]`
-4. Start the server (background):
+3. Start the server (background):
    - `cd orchestrator; python main.py`
    - Server starts on `http://localhost:8000`
-5. Verify health:
+4. Verify health:
    - `curl.exe -s http://localhost:8000/health`
-   - Expected: `{"status":"healthy","agent":"NetBridge Analytics Orchestrator"}`
+   - Expected: `{"status":"healthy","agent":"NetBridge Analytics Orchestrator","version":"3.0.0"}`
 5. Open the web UI:
    - Open `http://localhost:8000` in the browser
 6. Run one smoke test:
-   - `Invoke-RestMethod -Uri http://localhost:8000/chat -Method Post -ContentType 'application/json' -Body (@{ message = 'What is the total revenue?' } | ConvertTo-Json)`
+   - `Invoke-RestMethod -Uri http://localhost:8000/chat -Method Post -ContentType 'application/json' -Body (@{ message = 'How many P1 incidents do we have?' } | ConvertTo-Json)`
 7. Report: health status, smoke response summary, and whether reasoning trace appears.
 
 ### If Azure CLI token is expired
 
 Run `az login` and re-authenticate before starting the server. The Fabric Data Agents require a delegated user credential (managed identity and service principals are not supported by Fabric Data Agents using semantic models).
 
-## Architecture overview
+## Architecture overview (v3 — local orchestrator)
 
-- **Orchestrator agent** (gpt-5-mini) with FunctionTool — routes questions to sub-agents
-- **Finance sub-agent** (gpt-4o) with FabricTool — queries Fabric Finance Data Agent (semantic model)
-- **NetworkOps sub-agent** (gpt-4o) with FabricTool — queries Fabric NetworkOps Data Agent (SQL endpoint)
-- gpt-5-mini cannot use `fabric_dataagent` tool type — only gpt-4o works for sub-agents
+- **Local FastAPI server** with Python-based routing (no Foundry orchestrator agent)
+- **Azure OpenAI (gpt-5-mini)** — classifies intent (finance/networkops/both) and synthesizes final response
+- **Finance Agent** (gpt-4o + 1 FabricTool) — calls Fabric Finance Data Agent
+- **NetworkOps Agent** (gpt-4o + 1 FabricTool) — calls Fabric NetworkOps Data Agent
+- Each Foundry agent has exactly ONE FabricTool — eliminates routing ambiguity
+- Local code handles routing, not the AI model's tool selection
 
 ## Live demo prompts (recommended order)
 
