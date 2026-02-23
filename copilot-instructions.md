@@ -15,11 +15,27 @@ When the user says **"run the demo"**, execute this exact workflow.
 5. Report:
    - Demo URL, health status, smoke response summary, and whether reasoning trace appears.
 
+## Foundry MCP preference
+
+For Azure AI Foundry operations, prefer the **Foundry MCP Server** path over ad-hoc CLI where possible.
+
+- Workspace MCP config is in `.vscode/mcp.json`.
+- Foundry MCP endpoint: `https://mcp.ai.azure.com`.
+- In VS Code, ensure server is started and authenticated before running Foundry tasks.
+
+### Typical startup check
+
+1. Open Command Palette and run `MCP: List Servers`.
+2. Start `azure-ai-foundry-mcp-preview` if not already running.
+3. Complete Azure sign-in prompt.
+4. In Copilot Agent Mode, verify Foundry tools are visible.
+
 ## Runtime rules
 
 - Prefer VM-hosted demo path over local `python orchestrator/main.py`.
 - Local env can differ from VM (`azure-ai-agents` mismatch), so local failures are non-blocking for live demo.
 - If public URL fails, check subnet NSG rule `AllowPort8000` on `dagentfndry-vnet-default-nsg-westus3`.
+- If `az ml` is unavailable or broken locally, continue with Foundry MCP-based operations instead of blocking on CLI extension repair.
 
 ## Live demo prompts (recommended order)
 

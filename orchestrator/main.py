@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import time
+from typing import Optional
 
 from dotenv import load_dotenv
 
@@ -28,17 +29,31 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import uvicorn
 
-from tools import TOOL_SET, TOOL_FUNCTIONS
+from tools import (
+    TOOL_SET,
+    TOOL_FUNCTIONS,
+    set_request_user_bearer_token,
+    reset_request_user_bearer_token,
+)
 
 # ──────────────────────────────────────────────
 # Configuration
 # ──────────────────────────────────────────────
-PROJECT_ENDPOINT = os.environ.get(
-    "AZURE_AI_AGENTS_ENDPOINT",
-    os.environ.get("AZURE_AI_PROJECT_ENDPOINT", ""),
+PROJECT_ENDPOINT = (
+    os.environ.get("FOUNDRY_PROJECT_ENDPOINT")
+    or os.environ.get("AZURE_AI_PROJECT_ENDPOINT")
+    or os.environ.get("AZURE_AI_AGENTS_ENDPOINT")
+    or ""
 )
 
-MODEL_DEPLOYMENT = os.environ.get("AZURE_OPENAI_DEPLOYMENT", "gpt-4o")
+MODEL_DEPLOYMENT = (
+    os.environ.get("FOUNDRY_MODEL_DEPLOYMENT_NAME")
+    or os.environ.get("AZURE_AI_MODEL_DEPLOYMENT_NAME")
+    or os.environ.get("AZURE_OPENAI_DEPLOYMENT")
+    or "gpt-4o"
+)
+
+ORCHESTRATOR_AGENT_ID = os.environ.get("ORCHESTRATOR_AGENT_ID", "")
 
 SYSTEM_PROMPT = """You are the NetBridge Analytics Orchestrator — an AI assistant for a network services company. You coordinate between two specialized data agents to answer questions that may span finance and network operations.
 
@@ -91,6 +106,17 @@ _agents_client = None
 _agent = None
 
 
+def _extract_bearer_token(request: Request) -> Optional[str]:
+    auth_header = request.headers.get("authorization") or request.headers.get("Authorization")
+    if not auth_header:
+        return None
+    parts = auth_header.split(" ", 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        return None
+    token = parts[1].strip()
+    return token or None
+
+
 def get_agents_client():
     global _agents_client
     if _agents_client is None:
@@ -106,12 +132,25 @@ def get_or_create_agent():
     global _agent
     if _agent is None:
         client = get_agents_client()
-        _agent = client.create_agent(
-            model=MODEL_DEPLOYMENT,
-            name="NetBridge Orchestrator",
-            instructions=SYSTEM_PROMPT,
-            tools=TOOL_SET.definitions,
-        )
+        if ORCHESTRATOR_AGENT_ID:
+            _agent = client.get_agent(agent_id=ORCHESTRATOR_AGENT_ID)
+            # Update tools to match current code definitions
+            _agent = client.update_agent(
+                agent_id=_agent.id,
+                model=MODEL_DEPLOYMENT,
+                name="NetBridge Orchestrator",
+                instructions=SYSTEM_PROMPT,
+                tools=TOOL_SET.definitions,
+            )
+            print(f"[main] Reusing existing Orchestrator agent: {ORCHESTRATOR_AGENT_ID}")
+        else:
+            _agent = client.create_agent(
+                model=MODEL_DEPLOYMENT,
+                name="NetBridge Orchestrator",
+                instructions=SYSTEM_PROMPT,
+                tools=TOOL_SET.definitions,
+            )
+            print(f"[main] Created new Orchestrator agent: {_agent.id}")
     return _agent
 
 
@@ -130,187 +169,191 @@ async def chat(request: Request):
 
     client = get_agents_client()
     agent = get_or_create_agent()
+    request_token_state = set_request_user_bearer_token(_extract_bearer_token(request))
 
-    # Create or reuse thread
-    if session_id:
-        thread_id = session_id
-    else:
-        thread = client.threads.create()
-        thread_id = thread.id
-
-    # Add user message
-    client.messages.create(
-        thread_id=thread_id,
-        role="user",
-        content=user_message,
-    )
-
-    # Run the agent — capture reasoning trace
-    run = client.runs.create(thread_id=thread_id, agent_id=agent.id)
-    reasoning_trace = []
-    start_time = time.time()
-
-    reasoning_trace.append({
-        "step": "planning",
-        "type": "orchestrator",
-        "title": "Analyzing question intent",
-        "detail": f"Routing: \"{user_message}\"",
-        "timestamp": round(time.time() - start_time, 2),
-    })
-
-    tool_call_round = 0
-
-    # Poll for completion, handling tool calls
-    while run.status in (
-        RunStatus.QUEUED,
-        RunStatus.IN_PROGRESS,
-        RunStatus.REQUIRES_ACTION,
-    ):
-        await asyncio.sleep(0.5)
-
-        if run.status == RunStatus.REQUIRES_ACTION:
-            tool_call_round += 1
-            tool_calls = run.required_action.submit_tool_outputs.tool_calls
-            tool_outputs = []
-
-            # Record which agents are being called
-            agent_names_called = []
-            for tool_call in tool_calls:
-                fn_name = tool_call.function.name
-                fn_args = json.loads(tool_call.function.arguments)
-                agent_label = "Finance Agent" if "finance" in fn_name else "Network Ops Agent"
-                agent_names_called.append(agent_label)
-
-                reasoning_trace.append({
-                    "step": f"tool_call_{tool_call_round}",
-                    "type": "routing",
-                    "title": f"Querying {agent_label}",
-                    "detail": fn_args.get("question", str(fn_args)),
-                    "agent": agent_label,
-                    "tool": fn_name,
-                    "timestamp": round(time.time() - start_time, 2),
-                })
-
-            # Determine routing pattern
-            if len(agent_names_called) == 2:
-                routing_label = "Cross-domain (both agents)"
-            elif "Finance Agent" in agent_names_called:
-                routing_label = "Finance-only"
-            else:
-                routing_label = "Network Ops-only"
-
-            reasoning_trace.append({
-                "step": f"routing_decision_{tool_call_round}",
-                "type": "decision",
-                "title": f"Routing: {routing_label}",
-                "detail": f"Round {tool_call_round}: Sending sub-queries to {', '.join(agent_names_called)}",
-                "timestamp": round(time.time() - start_time, 2),
-            })
-
-            # Execute the tool calls
-            for tool_call in tool_calls:
-                fn_name = tool_call.function.name
-                fn_args = json.loads(tool_call.function.arguments)
-                agent_label = "Finance Agent" if "finance" in fn_name else "Network Ops Agent"
-
-                call_start = time.time()
-                if fn_name in TOOL_FUNCTIONS:
-                    result = await TOOL_FUNCTIONS[fn_name](**fn_args)
-                else:
-                    result = f"Unknown tool: {fn_name}"
-                call_duration = round(time.time() - call_start, 2)
-
-                # Truncate result for trace display (keep full for agent)
-                result_str = str(result)
-                trace_preview = result_str[:500] + "..." if len(result_str) > 500 else result_str
-
-                reasoning_trace.append({
-                    "step": f"tool_response_{tool_call_round}",
-                    "type": "data_received",
-                    "title": f"{agent_label} responded",
-                    "detail": trace_preview,
-                    "agent": agent_label,
-                    "duration_seconds": call_duration,
-                    "full_length": len(result_str),
-                    "timestamp": round(time.time() - start_time, 2),
-                })
-
-                tool_outputs.append(
-                    ToolOutput(tool_call_id=tool_call.id, output=result_str)
-                )
-
-            run = client.runs.submit_tool_outputs(
-                thread_id=thread_id,
-                run_id=run.id,
-                tool_outputs=tool_outputs,
-            )
-
-            if len(agent_names_called) > 1:
-                reasoning_trace.append({
-                    "step": f"synthesis_{tool_call_round}",
-                    "type": "synthesis",
-                    "title": "Synthesizing cross-domain answer",
-                    "detail": "Correlating data from both agents using shared keys (customer_id, circuit_id) and applying reasoning",
-                    "timestamp": round(time.time() - start_time, 2),
-                })
+    try:
+        # Create or reuse thread
+        if session_id:
+            thread_id = session_id
         else:
-            run = client.runs.get(thread_id=thread_id, run_id=run.id)
+            thread = client.threads.create()
+            thread_id = thread.id
 
-    total_duration = round(time.time() - start_time, 2)
-
-    # Get the response
-    if run.status == RunStatus.FAILED:
-        reasoning_trace.append({
-            "step": "error",
-            "type": "error",
-            "title": "Agent run failed",
-            "detail": str(run.last_error),
-            "timestamp": total_duration,
-        })
-        return JSONResponse(
-            {
-                "error": f"Agent run failed: {run.last_error}",
-                "session_id": thread_id,
-                "reasoning_trace": reasoning_trace,
-            },
-            status_code=500,
+        # Add user message
+        client.messages.create(
+            thread_id=thread_id,
+            role="user",
+            content=user_message,
         )
 
-    messages = client.messages.list(
-        thread_id=thread_id,
-        order=ListSortOrder.DESCENDING,
-        limit=1,
-    )
+        # Run the agent — capture reasoning trace
+        run = client.runs.create(thread_id=thread_id, agent_id=agent.id)
+        reasoning_trace = []
+        start_time = time.time()
 
-    response_text = ""
-    for msg in messages:
-        if msg.role == MessageRole.AGENT:
-            for content_part in msg.content:
-                if hasattr(content_part, "text"):
-                    response_text = content_part.text.value
-                    break
-            break
+        reasoning_trace.append({
+            "step": "planning",
+            "type": "orchestrator",
+            "title": "Analyzing question intent",
+            "detail": f"Routing: \"{user_message}\"",
+            "timestamp": round(time.time() - start_time, 2),
+        })
 
-    reasoning_trace.append({
-        "step": "complete",
-        "type": "complete",
-        "title": "Response generated",
-        "detail": f"Total processing time: {total_duration}s",
-        "timestamp": total_duration,
-    })
+        tool_call_round = 0
 
-    return JSONResponse(
-        {
-            "response": response_text,
-            "session_id": thread_id,
-            "reasoning_trace": reasoning_trace,
-            "metadata": {
-                "total_duration_seconds": total_duration,
-                "tool_call_rounds": tool_call_round,
-                "model": MODEL_DEPLOYMENT,
-            },
-        }
-    )
+        # Poll for completion, handling tool calls
+        while run.status in (
+            RunStatus.QUEUED,
+            RunStatus.IN_PROGRESS,
+            RunStatus.REQUIRES_ACTION,
+        ):
+            await asyncio.sleep(0.5)
+
+            if run.status == RunStatus.REQUIRES_ACTION:
+                tool_call_round += 1
+                tool_calls = run.required_action.submit_tool_outputs.tool_calls
+                tool_outputs = []
+
+                # Record which agents are being called
+                agent_names_called = []
+                for tool_call in tool_calls:
+                    fn_name = tool_call.function.name
+                    fn_args = json.loads(tool_call.function.arguments)
+                    agent_label = "Finance Agent" if "finance" in fn_name else "Network Ops Agent"
+                    agent_names_called.append(agent_label)
+
+                    reasoning_trace.append({
+                        "step": f"tool_call_{tool_call_round}",
+                        "type": "routing",
+                        "title": f"Querying {agent_label}",
+                        "detail": fn_args.get("question", str(fn_args)),
+                        "agent": agent_label,
+                        "tool": fn_name,
+                        "timestamp": round(time.time() - start_time, 2),
+                    })
+
+                # Determine routing pattern
+                if len(agent_names_called) == 2:
+                    routing_label = "Cross-domain (both agents)"
+                elif "Finance Agent" in agent_names_called:
+                    routing_label = "Finance-only"
+                else:
+                    routing_label = "Network Ops-only"
+
+                reasoning_trace.append({
+                    "step": f"routing_decision_{tool_call_round}",
+                    "type": "decision",
+                    "title": f"Routing: {routing_label}",
+                    "detail": f"Round {tool_call_round}: Sending sub-queries to {', '.join(agent_names_called)}",
+                    "timestamp": round(time.time() - start_time, 2),
+                })
+
+                # Execute the tool calls
+                for tool_call in tool_calls:
+                    fn_name = tool_call.function.name
+                    fn_args = json.loads(tool_call.function.arguments)
+                    agent_label = "Finance Agent" if "finance" in fn_name else "Network Ops Agent"
+
+                    call_start = time.time()
+                    if fn_name in TOOL_FUNCTIONS:
+                        result = await TOOL_FUNCTIONS[fn_name](**fn_args)
+                    else:
+                        result = f"Unknown tool: {fn_name}"
+                    call_duration = round(time.time() - call_start, 2)
+
+                    # Truncate result for trace display (keep full for agent)
+                    result_str = str(result)
+                    trace_preview = result_str[:500] + "..." if len(result_str) > 500 else result_str
+
+                    reasoning_trace.append({
+                        "step": f"tool_response_{tool_call_round}",
+                        "type": "data_received",
+                        "title": f"{agent_label} responded",
+                        "detail": trace_preview,
+                        "agent": agent_label,
+                        "duration_seconds": call_duration,
+                        "full_length": len(result_str),
+                        "timestamp": round(time.time() - start_time, 2),
+                    })
+
+                    tool_outputs.append(
+                        ToolOutput(tool_call_id=tool_call.id, output=result_str)
+                    )
+
+                run = client.runs.submit_tool_outputs(
+                    thread_id=thread_id,
+                    run_id=run.id,
+                    tool_outputs=tool_outputs,
+                )
+
+                if len(agent_names_called) > 1:
+                    reasoning_trace.append({
+                        "step": f"synthesis_{tool_call_round}",
+                        "type": "synthesis",
+                        "title": "Synthesizing cross-domain answer",
+                        "detail": "Correlating data from both agents using shared keys (customer_id, circuit_id) and applying reasoning",
+                        "timestamp": round(time.time() - start_time, 2),
+                    })
+            else:
+                run = client.runs.get(thread_id=thread_id, run_id=run.id)
+
+        total_duration = round(time.time() - start_time, 2)
+
+        # Get the response
+        if run.status == RunStatus.FAILED:
+            reasoning_trace.append({
+                "step": "error",
+                "type": "error",
+                "title": "Agent run failed",
+                "detail": str(run.last_error),
+                "timestamp": total_duration,
+            })
+            return JSONResponse(
+                {
+                    "error": f"Agent run failed: {run.last_error}",
+                    "session_id": thread_id,
+                    "reasoning_trace": reasoning_trace,
+                },
+                status_code=500,
+            )
+
+        messages = client.messages.list(
+            thread_id=thread_id,
+            order=ListSortOrder.DESCENDING,
+            limit=1,
+        )
+
+        response_text = ""
+        for msg in messages:
+            if msg.role == MessageRole.AGENT:
+                for content_part in msg.content:
+                    if hasattr(content_part, "text"):
+                        response_text = content_part.text.value
+                        break
+                break
+
+        reasoning_trace.append({
+            "step": "complete",
+            "type": "complete",
+            "title": "Response generated",
+            "detail": f"Total processing time: {total_duration}s",
+            "timestamp": total_duration,
+        })
+
+        return JSONResponse(
+            {
+                "response": response_text,
+                "session_id": thread_id,
+                "reasoning_trace": reasoning_trace,
+                "metadata": {
+                    "total_duration_seconds": total_duration,
+                    "tool_call_rounds": tool_call_round,
+                    "model": MODEL_DEPLOYMENT,
+                },
+            }
+        )
+    finally:
+        reset_request_user_bearer_token(request_token_state)
 
 
 @app.get("/health")

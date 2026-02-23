@@ -434,7 +434,7 @@
                 </div>
                 <div class="question-card" onclick="askSample(this)">
                     <span class="tag network">Network Ops</span>
-                    <div>What was our average MTTR for P1 incidents in the West region?</div>
+                    <div>For resolved or closed P1-Critical incidents in the West region, what is the average MTTR in hours?</div>
                 </div>
                 <div class="question-card" onclick="askSample(this)">
                     <span class="tag finance">Finance</span>
@@ -466,6 +466,17 @@
             : '';
         let sessionId = null;
         let showReasoning = true;
+
+        function getPassthroughBearerToken() {
+            const params = new URLSearchParams(window.location.search);
+            const tokenFromQuery = params.get('access_token') || params.get('token');
+            if (tokenFromQuery) {
+                localStorage.setItem('netbridge_bearer_token', tokenFromQuery);
+                return tokenFromQuery;
+            }
+
+            return localStorage.getItem('netbridge_bearer_token') || sessionStorage.getItem('netbridge_bearer_token') || '';
+        }
 
         function toggleReasoningGlobal() {
             showReasoning = !showReasoning;
@@ -499,9 +510,15 @@
             sendBtn.disabled = true;
 
             try {
+                const bearerToken = getPassthroughBearerToken();
+                const headers = { 'Content-Type': 'application/json' };
+                if (bearerToken) {
+                    headers.Authorization = `Bearer ${bearerToken}`;
+                }
+
                 const resp = await fetch(`${API_URL}/chat`, {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers,
                     body: JSON.stringify({ message, session_id: sessionId }),
                 });
 

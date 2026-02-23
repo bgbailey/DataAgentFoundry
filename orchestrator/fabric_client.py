@@ -14,13 +14,16 @@ class FabricDataAgentClient:
 
     BASE_URL = "https://api.fabric.microsoft.com/v1"
 
-    def __init__(self):
+    def __init__(self, user_bearer_token: str | None = None):
         self.credential = DefaultAzureCredential()
+        self.user_bearer_token = user_bearer_token
         self.workspace_id = os.environ["FABRIC_WORKSPACE_ID"]
         self.finance_agent_id = os.environ["FABRIC_FINANCE_AGENT_ID"]
         self.networkops_agent_id = os.environ["FABRIC_NETWORKOPS_AGENT_ID"]
 
     def _get_token(self) -> str:
+        if self.user_bearer_token:
+            return self.user_bearer_token
         token = self.credential.get_token("https://api.fabric.microsoft.com/.default")
         return token.token
 

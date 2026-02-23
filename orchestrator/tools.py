@@ -17,7 +17,9 @@ import asyncio
 import os
 import re
 import time
+from urllib.parse import urlparse
 from typing import Any
+from contextvars import ContextVar, Token
 
 from azure.identity import DefaultAzureCredential
 from azure.ai.agents import AgentsClient
@@ -30,12 +32,13 @@ from azure.ai.agents.models import (
 )
 
 # ──────────────────────────────────────────────
-# Connection IDs — FabricTool requires the new
-# "accounts/.../projects/..." ARM path format
+# Connection IDs — FabricTool connection IDs vary by project type.
 # ──────────────────────────────────────────────
-_endpoint = os.environ.get(
-    "AZURE_AI_AGENTS_ENDPOINT",
-    os.environ.get("AZURE_AI_PROJECT_ENDPOINT", ""),
+_endpoint = (
+    os.environ.get("FOUNDRY_PROJECT_ENDPOINT")
+    or os.environ.get("AZURE_AI_PROJECT_ENDPOINT")
+    or os.environ.get("AZURE_AI_AGENTS_ENDPOINT")
+    or ""
 )
 
 _SUBSCRIPTION_ID = os.environ.get(
@@ -46,6 +49,32 @@ _RESOURCE_GROUP = os.environ.get(
 )
 _HUB_NAME = os.environ.get("AZURE_AI_HUB_NAME", "dagentfndry-hub-x2yibw")
 _PROJECT_NAME = os.environ.get("AZURE_AI_PROJECT_NAME", "dagentfndry-proj")
+_MODEL_DEPLOYMENT = (
+    os.environ.get("FOUNDRY_MODEL_DEPLOYMENT_NAME")
+    or os.environ.get("AZURE_AI_MODEL_DEPLOYMENT_NAME")
+    or os.environ.get("AZURE_OPENAI_DEPLOYMENT")
+    or "gpt-4o"
+)
+
+
+def _extract_foundry_account_and_project(endpoint: str) -> tuple[str | None, str | None]:
+    try:
+        parsed = urlparse(endpoint)
+        host = parsed.netloc
+        path = parsed.path.strip("/")
+    except Exception:
+        return None, None
+
+    if not host or "services.ai.azure.com" not in host:
+        return None, None
+
+    account = host.split(".", 1)[0] if "." in host else None
+    project = None
+    match = re.search(r"/projects/([^/]+)$", f"/{path}")
+    if match:
+        project = match.group(1)
+
+    return account, project
 
 
 def _enable_workspace_connection_id_support() -> None:
@@ -81,6 +110,7 @@ def _enable_workspace_connection_id_support() -> None:
     patch_mod._workspace_connection_patch_applied = True
 
 _CONNECTION_PATH_MODE = os.environ.get("FABRIC_CONNECTION_PATH_MODE", "workspace").lower()
+_foundry_account, _foundry_project = _extract_foundry_account_and_project(_endpoint)
 
 if _CONNECTION_PATH_MODE == "accounts":
     _CONN_BASE = (
@@ -89,6 +119,15 @@ if _CONNECTION_PATH_MODE == "accounts":
         f"/providers/Microsoft.MachineLearningServices"
         f"/accounts/{_HUB_NAME}"
         f"/projects/{_PROJECT_NAME}"
+        f"/connections"
+    )
+elif _CONNECTION_PATH_MODE == "foundry-project" or (_foundry_account and _foundry_project):
+    _CONN_BASE = (
+        f"/subscriptions/{_SUBSCRIPTION_ID}"
+        f"/resourceGroups/{_RESOURCE_GROUP}"
+        f"/providers/Microsoft.CognitiveServices"
+        f"/accounts/{_foundry_account or _HUB_NAME}"
+        f"/projects/{_foundry_project or _PROJECT_NAME}"
         f"/connections"
     )
 else:
@@ -102,13 +141,36 @@ else:
 
 _enable_workspace_connection_id_support()
 
-FINANCE_CONNECTION_ID = f"{_CONN_BASE}/fabric-finance-agent"
-NETWORKOPS_CONNECTION_ID = f"{_CONN_BASE}/fabric-networkops-agent"
+FINANCE_CONNECTION_ID = os.environ.get(
+    "FABRIC_FINANCE_CONNECTION_ID", f"{_CONN_BASE}/fabric-finance-agent"
+)
+NETWORKOPS_CONNECTION_ID = os.environ.get(
+    "FABRIC_NETWORKOPS_CONNECTION_ID", f"{_CONN_BASE}/fabric-networkops-agent"
+)
+
+# Pre-existing agent IDs (created in Foundry portal with working Fabric tool bindings).
+# When set, agents are retrieved instead of re-created, avoiding proliferation and
+# ensuring the exact tool config that was validated in the portal is preserved.
+FINANCE_AGENT_ID = os.environ.get("FINANCE_AGENT_ID", "")
+NETWORKOPS_AGENT_ID = os.environ.get("NETWORKOPS_AGENT_ID", "")
 
 # ──────────────────────────────────────────────
 # Shared AgentsClient (lazy-init)
 # ──────────────────────────────────────────────
 _client: AgentsClient | None = None
+_request_user_bearer_token: ContextVar[str | None] = ContextVar("request_user_bearer_token", default=None)
+
+
+def set_request_user_bearer_token(token: str | None) -> Token:
+    return _request_user_bearer_token.set(token)
+
+
+def reset_request_user_bearer_token(token: Token) -> None:
+    _request_user_bearer_token.reset(token)
+
+
+def get_request_user_bearer_token() -> str | None:
+    return _request_user_bearer_token.get()
 
 
 def _get_client() -> AgentsClient:
@@ -132,20 +194,25 @@ def _get_finance_agent():
     global _finance_agent
     if _finance_agent is None:
         client = _get_client()
-        fabric = FabricTool(connection_id=FINANCE_CONNECTION_ID)
-        _finance_agent = client.create_agent(
-            model=os.environ.get("AZURE_OPENAI_DEPLOYMENT", "gpt-4o"),
-            name="NetBridge Finance Sub-Agent",
-            instructions=(
-                "You are the NetBridge Finance Analyst. Use the connected Fabric "
-                "data source to answer questions about billing, revenue, invoices, "
-                "SLA credits, and customer contracts. Always return concrete numbers "
-                "and format monetary values as $X,XXX.XX. Include customer_id and "
-                "circuit_id in results for cross-domain correlation."
-            ),
-            tools=fabric.definitions,
-            headers={"x-ms-enable-preview": "true"},
-        )
+        if FINANCE_AGENT_ID:
+            _finance_agent = client.get_agent(agent_id=FINANCE_AGENT_ID)
+            print(f"[tools] Reusing existing Finance agent: {FINANCE_AGENT_ID}")
+        else:
+            fabric = FabricTool(connection_id=FINANCE_CONNECTION_ID)
+            _finance_agent = client.create_agent(
+                model=_MODEL_DEPLOYMENT,
+                name="NetBridge Finance Sub-Agent",
+                instructions=(
+                    "You are the NetBridge Finance Analyst. Use the connected Fabric "
+                    "data source to answer questions about billing, revenue, invoices, "
+                    "SLA credits, and customer contracts. Always return concrete numbers "
+                    "and format monetary values as $X,XXX.XX. Include customer_id and "
+                    "circuit_id in results for cross-domain correlation."
+                ),
+                tools=fabric.definitions,
+                headers={"x-ms-enable-preview": "true"},
+            )
+            print(f"[tools] Created new Finance agent: {_finance_agent.id}")
     return _finance_agent
 
 
@@ -153,20 +220,25 @@ def _get_networkops_agent():
     global _networkops_agent
     if _networkops_agent is None:
         client = _get_client()
-        fabric = FabricTool(connection_id=NETWORKOPS_CONNECTION_ID)
-        _networkops_agent = client.create_agent(
-            model=os.environ.get("AZURE_OPENAI_DEPLOYMENT", "gpt-4o"),
-            name="NetBridge NetworkOps Sub-Agent",
-            instructions=(
-                "You are the NetBridge Network Operations Analyst. Use the connected "
-                "Fabric data source to answer questions about incidents, outages, "
-                "circuit telemetry (latency, packet loss, jitter), MTTR, and change "
-                "requests. Always return concrete numbers and metrics. Include "
-                "circuit_id and customer_id in results for cross-domain correlation."
-            ),
-            tools=fabric.definitions,
-            headers={"x-ms-enable-preview": "true"},
-        )
+        if NETWORKOPS_AGENT_ID:
+            _networkops_agent = client.get_agent(agent_id=NETWORKOPS_AGENT_ID)
+            print(f"[tools] Reusing existing NetworkOps agent: {NETWORKOPS_AGENT_ID}")
+        else:
+            fabric = FabricTool(connection_id=NETWORKOPS_CONNECTION_ID)
+            _networkops_agent = client.create_agent(
+                model=_MODEL_DEPLOYMENT,
+                name="NetBridge NetworkOps Sub-Agent",
+                instructions=(
+                    "You are the NetBridge Network Operations Analyst. Use the connected "
+                    "Fabric data source to answer questions about incidents, outages, "
+                    "circuit telemetry (latency, packet loss, jitter), MTTR, and change "
+                    "requests. Always return concrete numbers and metrics. Include "
+                    "circuit_id and customer_id in results for cross-domain correlation."
+                ),
+                tools=fabric.definitions,
+                headers={"x-ms-enable-preview": "true"},
+            )
+            print(f"[tools] Created new NetworkOps agent: {_networkops_agent.id}")
     return _networkops_agent
 
 
@@ -176,36 +248,60 @@ def _run_sub_agent(agent, question: str, timeout: int = 120) -> str:
     FabricTool runs are processed server-side — no REQUIRES_ACTION loop needed.
     """
     client = _get_client()
-    thread = client.threads.create()
-    client.messages.create(thread_id=thread.id, role="user", content=question)
-    run = client.runs.create(thread_id=thread.id, agent_id=agent.id)
 
-    # Poll until the run finishes
-    elapsed = 0
-    while run.status in (RunStatus.QUEUED, RunStatus.IN_PROGRESS):
-        time.sleep(1)
-        elapsed += 1
-        if elapsed > timeout:
-            return f"Sub-agent timed out after {timeout}s"
-        run = client.runs.get(thread_id=thread.id, run_id=run.id)
-
-    if run.status == RunStatus.FAILED:
-        return f"Sub-agent error: {getattr(run, 'last_error', 'unknown error')}"
-    if run.status != RunStatus.COMPLETED:
-        return f"Sub-agent ended with status: {run.status}"
-
-    # Extract the assistant's reply
-    messages = client.messages.list(
-        thread_id=thread.id,
-        order=ListSortOrder.DESCENDING,
-        limit=1,
+    max_attempts = int(os.environ.get("FABRIC_SUBAGENT_MAX_ATTEMPTS", "2"))
+    transient_markers = (
+        "technical issue",
+        "technical error",
+        "couldn't retrieve",
+        "error trying to retrieve",
+        "temporary system issue",
     )
-    for msg in messages:
-        if msg.role == MessageRole.AGENT:
-            for part in msg.content:
-                if hasattr(part, "text"):
-                    return part.text.value
-    return "No response from sub-agent."
+
+    last_response = "No response from sub-agent."
+
+    for attempt in range(1, max_attempts + 1):
+        thread = client.threads.create()
+        client.messages.create(thread_id=thread.id, role="user", content=question)
+        run = client.runs.create(thread_id=thread.id, agent_id=agent.id)
+
+        elapsed = 0
+        while run.status in (RunStatus.QUEUED, RunStatus.IN_PROGRESS):
+            time.sleep(1)
+            elapsed += 1
+            if elapsed > timeout:
+                return f"Sub-agent timed out after {timeout}s"
+            run = client.runs.get(thread_id=thread.id, run_id=run.id)
+
+        if run.status == RunStatus.FAILED:
+            return f"Sub-agent error: {getattr(run, 'last_error', 'unknown error')}"
+        if run.status != RunStatus.COMPLETED:
+            return f"Sub-agent ended with status: {run.status}"
+
+        messages = client.messages.list(
+            thread_id=thread.id,
+            order=ListSortOrder.DESCENDING,
+            limit=1,
+        )
+
+        response_text = "No response from sub-agent."
+        for msg in messages:
+            if msg.role == MessageRole.AGENT:
+                for part in msg.content:
+                    if hasattr(part, "text"):
+                        response_text = part.text.value
+                        break
+
+        last_response = response_text
+
+        response_lc = response_text.lower()
+        is_transient = any(marker in response_lc for marker in transient_markers)
+        if not is_transient or attempt == max_attempts:
+            return response_text
+
+        time.sleep(1)
+
+    return last_response
 
 
 # ──────────────────────────────────────────────
@@ -230,6 +326,17 @@ async def query_finance_agent(question: str) -> str:
     Returns:
         The agent's response with financial data and analysis.
     """
+    request_user_token = get_request_user_bearer_token()
+    try:
+        from fabric_client import FabricDataAgentClient
+
+        direct_client = FabricDataAgentClient(user_bearer_token=request_user_token)
+        direct_result = await direct_client.query_finance(question)
+        if direct_result and not str(direct_result).lower().startswith("error "):
+            return direct_result
+    except Exception:
+        pass
+
     agent = _get_finance_agent()
     return await asyncio.to_thread(_run_sub_agent, agent, question)
 

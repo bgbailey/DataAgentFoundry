@@ -115,3 +115,9 @@ GROUP BY root_cause, severity
 - For telemetry queries, note that ~8% of snapshots show degraded/critical status.
 - Date range of data: January 2024 – December 2025.
 - When counting incidents by time period, use `created_at` for when they occurred.
+
+## Query Robustness Rules
+- Priority normalization: map user phrases like "P1" or "critical" to `priority LIKE 'P1%'` (not strict `priority = 'P1'`).
+- Region normalization: match region names case-insensitively and accept either `region_name` or `region_id`.
+- MTTR calculations: always filter `status IN ('Resolved','Closed')` and `mttr_hours IS NOT NULL` before aggregating.
+- Before reporting "no data", run a quick validation query for row counts using progressively relaxed filters (region+priority, then region only, then priority only) and explain which filter removed results.
