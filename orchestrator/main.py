@@ -42,7 +42,6 @@ from tools import (
 PROJECT_ENDPOINT = (
     os.environ.get("FOUNDRY_PROJECT_ENDPOINT")
     or os.environ.get("AZURE_AI_PROJECT_ENDPOINT")
-    or os.environ.get("AZURE_AI_AGENTS_ENDPOINT")
     or ""
 )
 
@@ -50,7 +49,7 @@ MODEL_DEPLOYMENT = (
     os.environ.get("FOUNDRY_MODEL_DEPLOYMENT_NAME")
     or os.environ.get("AZURE_AI_MODEL_DEPLOYMENT_NAME")
     or os.environ.get("AZURE_OPENAI_DEPLOYMENT")
-    or "gpt-4o"
+    or "gpt-5-mini"
 )
 
 ORCHESTRATOR_AGENT_ID = os.environ.get("ORCHESTRATOR_AGENT_ID", "")
@@ -66,6 +65,7 @@ You have access to two tools:
 - **Finance-only questions** (revenue, invoices, credits, billing, contracts): Use query_finance_agent only.
 - **Network ops-only questions** (incidents, outages, telemetry, MTTR, change requests): Use query_network_ops_agent only.
 - **Cross-domain questions** (e.g., "SLA credits from outages", "revenue at risk from incidents"): Use BOTH tools, then synthesize.
+- When calling tools, pass the user's question text verbatim unless a minimal clarification is required (e.g., explicit timeframe requested by user). Avoid unnecessary rewording.
 
 ## Cross-Domain Synthesis
 When answering cross-domain questions:
@@ -167,9 +167,12 @@ async def chat(request: Request):
     if not user_message:
         return JSONResponse({"error": "No message provided"}, status_code=400)
 
+    user_bearer_token = _extract_bearer_token(request)
+    # Token is optional — sub-agents use FabricTool with server-side connection auth
+
     client = get_agents_client()
     agent = get_or_create_agent()
-    request_token_state = set_request_user_bearer_token(_extract_bearer_token(request))
+    request_token_state = set_request_user_bearer_token(user_bearer_token)
 
     try:
         # Create or reuse thread
@@ -219,7 +222,7 @@ async def chat(request: Request):
                 for tool_call in tool_calls:
                     fn_name = tool_call.function.name
                     fn_args = json.loads(tool_call.function.arguments)
-                    agent_label = "Finance Agent" if "finance" in fn_name else "Network Ops Agent"
+                    agent_label = "Finance Data Agent" if "finance" in fn_name else "Network Ops Data Agent"
                     agent_names_called.append(agent_label)
 
                     reasoning_trace.append({
@@ -252,7 +255,7 @@ async def chat(request: Request):
                 for tool_call in tool_calls:
                     fn_name = tool_call.function.name
                     fn_args = json.loads(tool_call.function.arguments)
-                    agent_label = "Finance Agent" if "finance" in fn_name else "Network Ops Agent"
+                    agent_label = "Finance Data Agent" if "finance" in fn_name else "Network Ops Data Agent"
 
                     call_start = time.time()
                     if fn_name in TOOL_FUNCTIONS:

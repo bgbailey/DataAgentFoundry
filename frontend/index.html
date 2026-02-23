@@ -526,7 +526,11 @@
                 typingEl.remove();
 
                 if (data.error) {
-                    addMessage(`Error: ${data.error}`, 'agent', data.reasoning_trace);
+                    let errorText = `Error: ${data.error}`;
+                    if (resp.status === 401) {
+                        errorText += ' Add ?access_token=<user_token> to the page URL or store netbridge_bearer_token in localStorage.';
+                    }
+                    addMessage(errorText, 'agent', data.reasoning_trace);
                 } else {
                     sessionId = data.session_id;
                     addMessage(data.response, 'agent', data.reasoning_trace, data.metadata);

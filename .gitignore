@@ -46,6 +46,10 @@ desktop.ini
 # Data outputs (generated CSVs - can be regenerated)
 data/output/
 
+# Temp/diagnostic files
+temp_*
+test_eq_vm.sh
+
 # Power BI
 *.pbix
 *.pbit

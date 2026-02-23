@@ -21,7 +21,7 @@ An AI orchestrator agent in Azure AI Foundry coordinates two specialized **Fabri
 ┌─────▼───────────────────────┐
 │  Orchestrator Agent         │  (Azure AI Agent SDK + FastAPI)
 │  - System prompt routing    │
-│  - Tool-calling (gpt-4o)   │
+│  - Tool-calling (gpt-5-mini)│
 └─────┬──────────┬────────────┘
       │          │
       ▼          ▼
@@ -131,7 +131,7 @@ The **"Show Reasoning"** toggle in the header reveals how the orchestrator think
 
 > **Demo tip:** Start with a finance-only question (shows single-agent routing), then ask a cross-domain question (shows multi-agent routing + synthesis). The contrast demonstrates the orchestrator's intelligence.
 
-The metadata footer shows total processing time, number of tool call rounds, and the model used (gpt-4o).
+The metadata footer shows total processing time, number of tool call rounds, and the model used (gpt-5-mini).
 
 ---
 

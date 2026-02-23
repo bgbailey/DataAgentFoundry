@@ -12,22 +12,26 @@
                           │
                           ▼
 ┌─────────────────────────────────────────────────────────┐
-│              Orchestrator Agent (Foundry)                │
+│              Orchestrator Agent (gpt-5-mini)             │
 │   • Analyzes question intent                            │
-│   • Routes to appropriate data agent(s)                 │
+│   • Routes to appropriate data agent(s) via FunctionTool│
 │   • Synthesizes cross-domain answers                    │
 │   • Performs advanced reasoning                         │
 └─────────────────────────────────────────────────────────┘
               │                         │
               ▼                         ▼
 ┌──────────────────────┐  ┌──────────────────────┐
-│   Finance Agent      │  │  Network Ops Agent   │
-│   (Semantic Model)   │  │  (Lakehouse SQL)     │
+│  Finance Sub-Agent   │  │ NetworkOps Sub-Agent  │
+│  (gpt-4o + FabricTool│  │ (gpt-4o + FabricTool) │
 │                      │  │                      │
-│  • Invoices          │  │  • Incidents         │
-│  • Contracts         │  │  • Outages           │
+│  → Fabric Finance    │  │  → Fabric NetworkOps │
+│    Data Agent        │  │    Data Agent         │
+│  (Semantic Model)    │  │  (Lakehouse SQL)     │
+│                      │  │                      │
+│  • Revenue           │  │  • Incidents         │
+│  • Invoices          │  │  • Outages           │
 │  • SLA Credits       │  │  • Telemetry         │
-│  • Revenue           │  │  • Change Requests   │
+│  • Contracts         │  │  • Change Requests   │
 └──────────────────────┘  └──────────────────────┘
 ```
 
@@ -46,51 +50,60 @@ A mid-size enterprise network services provider where finance and network ops te
 ├── data/                    # Synthetic data generation
 │   ├── generate_data.py     # Data generator script
 │   └── output/              # Generated CSVs
+├── docs/                    # Demo script & reference docs
 ├── fabric/                  # Fabric workspace artifacts
-│   ├── semantic-model/      # PBIP/TMDL (finance model)
+│   ├── semantic-model/      # TMDL (finance model)
 │   ├── lakehouse/           # SQL scripts & notebooks
 │   └── data-agents/         # Agent configurations
-├── orchestrator/            # Python Agent Framework code
-├── frontend/                # Web chat UI
-├── infra/                   # Bicep/azd templates
-└── scripts/                 # Build/deploy automation
+├── orchestrator/            # FastAPI server + Agent SDK
+│   ├── main.py              # Server, orchestrator agent, /chat endpoint
+│   └── tools.py             # Sub-agent pattern with FabricTool
+├── frontend/                # Web chat UI (served by FastAPI)
+│   └── index.html           # Single-page chat with reasoning trace
+└── infra/                   # Bicep templates (Foundry resources)
 ```
 
 ## Prerequisites
 
-- Azure subscription with Contributor + RBAC access
+- Azure subscription with Contributor access
 - Microsoft Fabric workspace (F8+ capacity)
-- Python 3.10+
-- Azure Developer CLI (`azd`)
-- VS Code with GitHub Copilot + Power BI Modeling MCP extension
+- Python 3.10+ with virtual environment
+- Azure CLI logged in (`az login`) — **required**: Fabric Data Agents need delegated user credentials
+- `.env` file with Foundry endpoint and agent IDs (see below)
 
 ## Quick Start
 
 ```bash
-# 1. Generate synthetic data
-python data/generate_data.py
+# 1. Create and activate virtual environment
+python -m venv .venv
+.venv\Scripts\Activate.ps1  # Windows
 
-# 1b. Install orchestrator dependencies (pinned to VM-working versions)
-python -m pip install -r orchestrator/requirements.txt
+# 2. Install dependencies
+pip install -r orchestrator/requirements.txt
 
-# 2. Deploy Azure infrastructure
-azd up
+# 3. Start the server (serves API + frontend)
+cd orchestrator
+python main.py
 
-# 3. Run orchestrator locally
-cd orchestrator && python main.py
-
-# 4. Launch frontend
-cd frontend && npm start
+# 4. Open http://localhost:8000 in browser
 ```
 
-## VM Redeploy (One Command)
+Or just tell Copilot: **"start the demo"** — see [copilot-instructions.md](copilot-instructions.md).
 
-When you update `orchestrator/main.py` or `orchestrator/tools.py`, redeploy to the demo VM with:
+## Key Constraints
 
-```powershell
-pwsh -File scripts/redeploy_orchestrator_vm.ps1
+- **Fabric Data Agents** require delegated user identity (OBO). Managed identity and service principals are not supported for semantic model agents.
+- **gpt-5-mini** cannot use the `fabric_dataagent` tool type. The orchestrator uses gpt-5-mini with FunctionTool; sub-agents use gpt-4o with FabricTool.
+- The app runs locally where `DefaultAzureCredential` picks up the Azure CLI user credential.
+
+## Environment Variables (`.env`)
+
+```
+FOUNDRY_PROJECT_ENDPOINT=https://...services.ai.azure.com/api/projects/...
+AZURE_OPENAI_DEPLOYMENT=gpt-5-mini
+ORCHESTRATOR_AGENT_ID=asst_...
+FINANCE_SUB_AGENT_ID=asst_...
+NETWORKOPS_SUB_AGENT_ID=asst_...
 ```
 
-This script syncs the two orchestrator files, restarts the server, and verifies VM-local health.
-
-See [PLAN.md](PLAN.md) for the full implementation plan.
+See [docs/demo-script.md](docs/demo-script.md) for the full demo walkthrough.

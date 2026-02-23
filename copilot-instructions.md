@@ -1,41 +1,43 @@
 # Copilot Instructions — DataAgentFoundry
 
-## Intent: "run the demo"
+## Intent: "start the demo" / "run the demo"
 
-When the user says **"run the demo"**, execute this exact workflow.
+When the user says **"start the demo"** or **"run the demo"**, execute this exact workflow.
 
-1. Redeploy orchestrator to VM:
-   - `pwsh -File scripts/redeploy_orchestrator_vm.ps1`
-2. Verify public health:
-   - `curl.exe --noproxy "*" -sS -i http://172.182.228.151:8000/health`
-3. Verify UI availability:
-   - open `http://172.182.228.151:8000`
-4. Run one smoke chat request:
-   - `Invoke-RestMethod -Uri http://172.182.228.151:8000/chat -Method Post -ContentType 'application/json' -Body (@{ message = 'What is the total revenue?' } | ConvertTo-Json)`
-5. Report:
-   - Demo URL, health status, smoke response summary, and whether reasoning trace appears.
+### Prerequisites
 
-## Foundry MCP preference
+- Python virtual environment at `.venv/` with deps from `orchestrator/requirements.txt`
+- Azure CLI logged in (`az login`) — the app uses your Azure CLI credential to authenticate with Fabric Data Agents
+- `.env` file present in project root (contains Foundry endpoint, agent IDs)
 
-For Azure AI Foundry operations, prefer the **Foundry MCP Server** path over ad-hoc CLI where possible.
+### Startup steps
 
-- Workspace MCP config is in `.vscode/mcp.json`.
-- Foundry MCP endpoint: `https://mcp.ai.azure.com`.
-- In VS Code, ensure server is started and authenticated before running Foundry tasks.
+1. Kill any stale Python processes:
+   - `Get-Process -Name python -ErrorAction SilentlyContinue | Stop-Process -Force`
+2. Activate the virtual environment:
+   - `& .venv/Scripts/Activate.ps1`
+3. Start the server (background):
+   - `cd orchestrator; python main.py`
+   - Server starts on `http://localhost:8000`
+4. Verify health:
+   - `curl.exe -s http://localhost:8000/health`
+   - Expected: `{"status":"healthy","agent":"NetBridge Analytics Orchestrator"}`
+5. Open the web UI:
+   - Open `http://localhost:8000` in the browser
+6. Run one smoke test:
+   - `Invoke-RestMethod -Uri http://localhost:8000/chat -Method Post -ContentType 'application/json' -Body (@{ message = 'What is the total revenue?' } | ConvertTo-Json)`
+7. Report: health status, smoke response summary, and whether reasoning trace appears.
 
-### Typical startup check
+### If Azure CLI token is expired
 
-1. Open Command Palette and run `MCP: List Servers`.
-2. Start `azure-ai-foundry-mcp-preview` if not already running.
-3. Complete Azure sign-in prompt.
-4. In Copilot Agent Mode, verify Foundry tools are visible.
+Run `az login` and re-authenticate before starting the server. The Fabric Data Agents require a delegated user credential (managed identity and service principals are not supported by Fabric Data Agents using semantic models).
 
-## Runtime rules
+## Architecture overview
 
-- Prefer VM-hosted demo path over local `python orchestrator/main.py`.
-- Local env can differ from VM (`azure-ai-agents` mismatch), so local failures are non-blocking for live demo.
-- If public URL fails, check subnet NSG rule `AllowPort8000` on `dagentfndry-vnet-default-nsg-westus3`.
-- If `az ml` is unavailable or broken locally, continue with Foundry MCP-based operations instead of blocking on CLI extension repair.
+- **Orchestrator agent** (gpt-5-mini) with FunctionTool — routes questions to sub-agents
+- **Finance sub-agent** (gpt-4o) with FabricTool — queries Fabric Finance Data Agent (semantic model)
+- **NetworkOps sub-agent** (gpt-4o) with FabricTool — queries Fabric NetworkOps Data Agent (SQL endpoint)
+- gpt-5-mini cannot use `fabric_dataagent` tool type — only gpt-4o works for sub-agents
 
 ## Live demo prompts (recommended order)
 
@@ -57,11 +59,10 @@ If the response includes phrases like "technical issue", "couldn't retrieve", or
   - Add explicit time period (e.g., "last 90 days" or specific month)
   - Add region/customer filter
   - Ask for top 5 instead of top 10
-- Provide this talk track:
-  - "Routing and tool orchestration are working; this response reflects current source availability/coverage for that slice."
+- Talk track: "Routing and tool orchestration are working; this response reflects current source availability for that slice."
 
-## Never do during "run the demo"
+## Never do during demo
 
-- Do not modify production configs/resources unless health is down.
-- Do not rotate credentials or alter `.env` automatically.
-- Do not spend time on local-only startup issues before validating VM demo URL.
+- Do not modify `.env`, agent IDs, or connection IDs.
+- Do not rotate credentials automatically.
+- Do not create new agents — reuse the existing ones (IDs in `.env`).
