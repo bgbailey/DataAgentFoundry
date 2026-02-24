@@ -21,25 +21,30 @@ When the user says **"start the demo"** or **"run the demo"**, execute this exac
    - Server starts on `http://localhost:8000`
 4. Verify health:
    - `curl.exe -s http://localhost:8000/health`
-   - Expected: `{"status":"healthy","agent":"NetBridge Analytics Orchestrator","version":"3.0.0"}`
+   - Expected: `{"status":"healthy","agent":"NetBridge Analytics Orchestrator","version":"4.0.0"}`
 5. Open the web UI:
    - Open `http://localhost:8000` in the browser
 6. Run one smoke test:
    - `Invoke-RestMethod -Uri http://localhost:8000/chat -Method Post -ContentType 'application/json' -Body (@{ message = 'How many P1 incidents do we have?' } | ConvertTo-Json)`
 7. Report: health status, smoke response summary, and whether reasoning trace appears.
 
+### Environment variables (optional)
+
+- `ORCHESTRATOR_AGENT_ID` — reuse an existing orchestrator agent (created on first run if absent)
+- `ORCHESTRATOR_MODEL` — model for the orchestrator agent (default: gpt-4o)
+
 ### If Azure CLI token is expired
 
 Run `az login` and re-authenticate before starting the server. The Fabric Data Agents require a delegated user credential (managed identity and service principals are not supported by Fabric Data Agents using semantic models).
 
-## Architecture overview (v3 — local orchestrator)
+## Architecture overview (v4 — Foundry orchestration agent)
 
-- **Local FastAPI server** with Python-based routing (no Foundry orchestrator agent)
-- **Azure OpenAI (gpt-5-mini)** — classifies intent (finance/networkops/both) and synthesizes final response
-- **Finance Agent** (gpt-4o + 1 FabricTool) — calls Fabric Finance Data Agent
-- **NetworkOps Agent** (gpt-4o + 1 FabricTool) — calls Fabric NetworkOps Data Agent
-- Each Foundry agent has exactly ONE FabricTool — eliminates routing ambiguity
-- Local code handles routing, not the AI model's tool selection
+- **Local FastAPI server** serves frontend + proxies to a single Foundry orchestration agent
+- **Orchestrator Agent** (gpt-4o + ConnectedAgentTool × 2) — the model itself builds execution plans, decomposes queries, calls sub-agents iteratively, correlates results, and synthesizes the final answer
+- **Finance Sub-Agent** (gpt-4o + FabricTool) — queries the Finance semantic model
+- **NetworkOps Sub-Agent** (gpt-4o + FabricTool) — queries the NetworkOps SQL endpoint
+- The orchestrator model handles: execution planning, query decomposition, multi-turn sub-agent calls, cross-domain correlation (via circuit_id/customer_id/incident_id), and consolidation
+- No local classification or synthesis — the Foundry agent does all reasoning server-side
 
 ## Live demo prompts (recommended order)
 

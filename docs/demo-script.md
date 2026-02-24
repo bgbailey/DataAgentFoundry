@@ -7,7 +7,7 @@
 1. **Finance** — billing, invoices, SLA credits, customer contracts, revenue (stored in a semantic model / DirectLake over a Finance lakehouse)
 2. **Network Operations** — incidents, outages, circuit telemetry, change requests, regions (stored in a SQL endpoint / NetworkOps lakehouse)
 
-An AI orchestrator agent in Azure AI Foundry coordinates two specialized **Fabric Data Agents** to answer questions that may span one or both domains — performing advanced reasoning, correlation, and synthesis automatically.
+An AI orchestrator agent in Azure AI Foundry coordinates two specialized **Fabric Data Agents** to answer questions that may span one or both domains — performing execution planning, query decomposition, cross-domain correlation, and synthesis automatically via ConnectedAgentTool.
 
 ---
 
@@ -18,22 +18,26 @@ An AI orchestrator agent in Azure AI Foundry coordinates two specialized **Fabri
 │  Chat UI    │  (frontend/index.html — served at localhost:8000)
 └─────┬───────┘
       │  POST /chat
-┌─────▼───────────────────────┐
-│  Orchestrator Agent         │  (Azure AI Agent SDK + FastAPI)
-│  - System prompt routing    │
-│  - Tool-calling (gpt-5-mini)│
-└─────┬──────────┬────────────┘
-      │          │
+┌─────▼───────────────────────────────────────┐
+│  Orchestrator Agent                         │
+│  (gpt-4o + ConnectedAgentTool × 2)         │
+│  - Execution planning (model-driven)        │
+│  - Query decomposition per domain           │
+│  - Multi-turn sub-agent calls               │
+│  - Cross-domain correlation & consolidation │
+└─────┬──────────┬────────────────────────────┘
+      │          │  ConnectedAgentTool calls
       ▼          ▼
 ┌───────────┐ ┌────────────────┐
 │ Finance   │ │ NetworkOps     │
-│ Data Agent│ │ Data Agent     │
-│ (Semantic │ │ (SQL Endpoint) │
-│  Model)   │ │                │
+│ Sub-Agent │ │ Sub-Agent      │
+│ (gpt-4o + │ │ (gpt-4o +      │
+│ FabricTool)│ │ FabricTool)   │
 └─────┬─────┘ └──────┬─────────┘
       │               │
       ▼               ▼
   DirectLake       Lakehouse
+  Semantic Model   SQL Endpoint
   (5 tables)      (5 tables)
 ```
 

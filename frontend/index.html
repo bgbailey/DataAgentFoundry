@@ -426,27 +426,27 @@
             <div class="question-grid">
                 <div class="question-card" onclick="askSample(this)">
                     <span class="tag cross">Cross-Domain</span>
-                    <div>Show me all circuits that breached their SLA last quarter and the total credit liability.</div>
+                    <div>Which root causes of network incidents are costing us the most in SLA credits? Show total credit amount, average MTTR, and affected customer count per root cause.</div>
                 </div>
                 <div class="question-card" onclick="askSample(this)">
                     <span class="tag cross">Cross-Domain</span>
-                    <div>What's our top-10 revenue-at-risk customer list based on recurring outages?</div>
+                    <div>Build a risk scorecard for our top 5 revenue customers: combine their financial exposure (outstanding AR, credits issued) with their network reliability (incident count, average MTTR, outage hours). Flag any needing executive attention.</div>
+                </div>
+                <div class="question-card" onclick="askSample(this)">
+                    <span class="tag cross">Cross-Domain</span>
+                    <div>If we reduced average MTTR by 20%, estimate how many SLA breaches would have been prevented and the annual credit savings. Break down by SLA tier.</div>
+                </div>
+                <div class="question-card" onclick="askSample(this)">
+                    <span class="tag cross">Cross-Domain</span>
+                    <div>Identify circuits with degraded telemetry health (high latency or packet loss) that belong to Platinum or Gold SLA tier customers. What's the total MRR at risk and potential credit exposure?</div>
                 </div>
                 <div class="question-card" onclick="askSample(this)">
                     <span class="tag network">Network Ops</span>
-                    <div>For resolved or closed P1-Critical incidents in the West region, what is the average MTTR in hours?</div>
+                    <div>For resolved P1-Critical incidents in the West region, what is the average MTTR? Show the top 5 slowest incidents.</div>
                 </div>
                 <div class="question-card" onclick="askSample(this)">
                     <span class="tag finance">Finance</span>
-                    <div>Which customers have outstanding invoices over 90 days?</div>
-                </div>
-                <div class="question-card" onclick="askSample(this)">
-                    <span class="tag cross">Cross-Domain</span>
-                    <div>If we improved MTTR by 20%, how much would we save in SLA credits annually?</div>
-                </div>
-                <div class="question-card" onclick="askSample(this)">
-                    <span class="tag cross">Cross-Domain</span>
-                    <div>Summarize the invoice status for our top 5 customers and any open incidents on their circuits.</div>
+                    <div>Which customers have the highest outstanding AR over 90 days? Show amounts and days outstanding.</div>
                 </div>
             </div>
         </div>
