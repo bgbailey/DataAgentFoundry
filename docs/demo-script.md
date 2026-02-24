@@ -20,7 +20,7 @@ An AI orchestrator agent in Azure AI Foundry coordinates two specialized **Fabri
       │  POST /chat
 ┌─────▼───────────────────────────────────────┐
 │  Orchestrator Agent                         │
-│  (gpt-4o + ConnectedAgentTool × 2)         │
+│  (gpt-4.1-mini + ConnectedAgentTool × 2)    │
 │  - Execution planning (model-driven)        │
 │  - Query decomposition per domain           │
 │  - Multi-turn sub-agent calls               │
@@ -31,7 +31,8 @@ An AI orchestrator agent in Azure AI Foundry coordinates two specialized **Fabri
 ┌───────────┐ ┌────────────────┐
 │ Finance   │ │ NetworkOps     │
 │ Sub-Agent │ │ Sub-Agent      │
-│ (gpt-4o + │ │ (gpt-4o +      │
+│ (gpt-4.1- │ │ (gpt-4.1-      │
+│  mini +   │ │  mini +        │
 │ FabricTool)│ │ FabricTool)   │
 └─────┬─────┘ └──────┬─────────┘
       │               │
@@ -59,68 +60,65 @@ python main.py
 
 Open **http://localhost:8000** in browser.
 
-### 2. Finance-Only Questions
+### 2. Single-Domain Questions
 
-> **"Which customers have outstanding invoices over 90 days?"**
+**Finance only:**
 
-Expected behavior:
-- Orchestrator routes to `query_finance_agent` only
-- Returns list of customers with overdue invoices, amounts, and aging
-
-> **"What's total revenue by region this quarter?"**
+> **"Which customers have the highest outstanding AR over 90 days? Show amounts and days outstanding."**
 
 Expected behavior:
-- Finance agent queries semantic model
-- Returns a table of regions with total MRR / invoiced amounts
+- Orchestrator routes to Finance Agent only
+- Returns ranked list of customers with overdue invoices, amounts, and aging
 
-### 3. Network Ops-Only Questions
+**Network ops only:**
 
-> **"What was our average MTTR for P1 incidents in the West region?"**
-
-Expected behavior:
-- Orchestrator routes to `query_network_ops_agent` only
-- Returns MTTR metrics filtered by priority and region
-
-> **"Show me all open change requests."**
+> **"For resolved P1-Critical incidents in the West region, what is the average MTTR? Show the top 5 slowest incidents."**
 
 Expected behavior:
-- Network ops agent queries SQL endpoint
-- Returns list of pending change requests
+- Orchestrator routes to NetworkOps Agent only
+- Returns MTTR metrics filtered by priority and region, plus the 5 slowest incidents
 
-### 4. Cross-Domain Questions (The "Wow" Moment)
+### 3. Cross-Domain Questions (The "Wow" Moment)
 
-> **"Show me all circuits that breached their SLA last quarter and the total credit liability."**
-
-Expected behavior:
-- Orchestrator calls BOTH agents
-- Finance agent: SLA credits, tier definitions
-- Network ops agent: incident/outage data with SLA breach indicators
-- Orchestrator correlates by circuit_id and synthesizes a unified answer
-
-> **"What's our top-10 revenue-at-risk customer list based on recurring outages?"**
+> **"Which root causes of network incidents are costing us the most in SLA credits? Show total credit amount, average MTTR, and affected customer count per root cause."**
 
 Expected behavior:
-- Network ops: customers with most frequent/severe outages
-- Finance: MRR and contract value per customer
-- Orchestrator: ranks by financial exposure and presents combined table
+- NetworkOps agent: incident data with root causes, MTTR calculations
+- Finance agent: all 463 SLA credits with amounts
+- Orchestrator: correlates credits to incidents by incident_id, aggregates by root cause, ranks by total dollar impact
+- ~2–3 minutes, multiple tool call rounds
 
-> **"If we improved MTTR by 20%, how much would we save in SLA credits annually?"**
+> **"Build a risk scorecard for our top 5 revenue customers: combine their financial exposure (outstanding AR, credits issued) with their network reliability (incident count, average MTTR, outage hours). Flag any needing executive attention."**
 
 Expected behavior:
-- Both agents queried for current MTTR and credit data
-- Orchestrator performs what-if calculation
-- Presents current vs. projected savings with assumptions stated
+- Finance agent: top 5 customers by revenue, plus overdue AR and credits
+- NetworkOps agent: incident count, MTTR, and outage hours for those customers
+- Orchestrator: builds a unified scorecard with risk flags
 
-### 5. Follow-Up Conversation
+> **"If we reduced average MTTR by 20%, estimate how many SLA breaches would have been prevented and the annual credit savings. Break down by SLA tier."**
+
+Expected behavior:
+- Both agents queried for current MTTR data and credit amounts per SLA tier
+- Orchestrator uses SLA tier MTTR targets (Platinum=1h, Gold=2h, Silver=4h, Bronze=8h, Basic=24h) to calculate which breaches a 20% reduction would prevent
+- Presents current vs. projected savings by tier
+
+> **"Identify circuits with degraded telemetry health (high latency or packet loss) that belong to Platinum or Gold SLA tier customers. What's the total MRR at risk and potential credit exposure?"**
+
+Expected behavior:
+- NetworkOps agent: circuits with degraded/critical telemetry status
+- Finance agent: Platinum/Gold tier circuits with MRR data
+- Orchestrator: cross-references to find at-risk high-value circuits
+
+### 4. Follow-Up Conversation
 
 The chat maintains session context (`session_id`), so follow-up questions work:
 
-> **"Drill into the top customer from that list"**  
+> **"Drill into the top customer from that list"**
 > **"What circuits do they have and their current telemetry?"**
 
 ---
 
-### 6. Showcase the Reasoning Panel
+### 5. Showcase the Reasoning Panel
 
 The **"Show Reasoning"** toggle in the header reveals how the orchestrator thinks:
 
@@ -133,9 +131,9 @@ The **"Show Reasoning"** toggle in the header reveals how the orchestrator think
    - **Synthesis** (link icon) — Shows how the orchestrator combines, correlates, and reasons across both datasets
    - **Complete** (checkmark) — Final answer delivered with total duration and tool call rounds
 
-> **Demo tip:** Start with a finance-only question (shows single-agent routing), then ask a cross-domain question (shows multi-agent routing + synthesis). The contrast demonstrates the orchestrator's intelligence.
+> **Demo tip:** Start with a single-domain question (D5 or D6 — shows single-agent routing), then ask a cross-domain question (D1 — shows multi-agent routing + synthesis). The contrast demonstrates the orchestrator's intelligence.
 
-The metadata footer shows total processing time, number of tool call rounds, and the model used (gpt-5-mini).
+The metadata footer shows total processing time, number of tool call rounds, and the model used (gpt-4.1-mini).
 
 ---
 
@@ -167,13 +165,13 @@ This preserves the demo objective (orchestration + traceability) even when one s
 
 | Domain | Table | ~Rows | Notes |
 |--------|-------|-------|-------|
-| Finance | Customers | 200 | 5 regions, 4 industries |
-| Finance | Circuits | 1500 | 4 types, 4 SLA tiers |
-| Finance | Invoices | 5000 | 12 months of billing |
-| Finance | SLA_Tiers | 4 | Gold/Silver/Bronze/Standard |
-| Finance | Credits | 500 | Linked to incidents |
-| Network | Incidents | 3000 | P1-P4 severity |
-| Network | Outages | 500 | With duration/root cause |
-| Network | Circuit_Telemetry | 10000 | 30 days, 5-min intervals |
-| Network | Change_Requests | 1000 | Maintenance/upgrade/emergency |
-| Network | Regions | 5 | US geographic regions |
+| Finance | Customers | 200 | 8 regions, 4 industries |
+| Finance | Circuits | 1500 | 4 types, 5 SLA tiers |
+| Finance | Invoices | 5000 | 24 months of billing (2024–2025) |
+| Finance | SLA_Tiers | 5 | Platinum/Gold/Silver/Bronze/Basic |
+| Finance | Credits | 463 | Linked to incidents via incident_id |
+| Network | incidents | 3000 | P1-P4 severity |
+| Network | outages | 800 | With duration/root cause |
+| Network | circuit_telemetry | 10000 | Status: Healthy/Degraded/Critical |
+| Network | change_requests | 600 | Maintenance/upgrade/emergency |
+| Network | regions | 8 | US geographic regions |

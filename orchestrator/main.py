@@ -4,9 +4,9 @@ Main entry point: FastAPI server using Foundry orchestration agent.
 
 Architecture (Foundry-native orchestration via ConnectedAgentTool):
   Local FastAPI Server
-    └── Orchestrator Agent (gpt-4o + ConnectedAgentTool)
-          ├── Finance Sub-Agent   (gpt-4o + FabricTool → Semantic Model)
-          └── NetworkOps Sub-Agent (gpt-4o + FabricTool → SQL Endpoint)
+    └── Orchestrator Agent (gpt-4.1-mini + ConnectedAgentTool)
+          ├── Finance Sub-Agent   (gpt-4.1-mini + FabricTool → Semantic Model)
+          └── NetworkOps Sub-Agent (gpt-4.1-mini + FabricTool → SQL Endpoint)
 
 The orchestrator model itself:
   1. Builds an execution plan for each question

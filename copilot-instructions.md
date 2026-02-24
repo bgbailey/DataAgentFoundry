@@ -31,7 +31,6 @@ When the user says **"start the demo"** or **"run the demo"**, execute this exac
 ### Environment variables (optional)
 
 - `ORCHESTRATOR_AGENT_ID` — reuse an existing orchestrator agent (created on first run if absent)
-- `ORCHESTRATOR_MODEL` — model for the orchestrator agent (default: gpt-4o)
 
 ### If Azure CLI token is expired
 
@@ -40,22 +39,26 @@ Run `az login` and re-authenticate before starting the server. The Fabric Data A
 ## Architecture overview (v4 — Foundry orchestration agent)
 
 - **Local FastAPI server** serves frontend + proxies to a single Foundry orchestration agent
-- **Orchestrator Agent** (gpt-4o + ConnectedAgentTool × 2) — the model itself builds execution plans, decomposes queries, calls sub-agents iteratively, correlates results, and synthesizes the final answer
-- **Finance Sub-Agent** (gpt-4o + FabricTool) — queries the Finance semantic model
-- **NetworkOps Sub-Agent** (gpt-4o + FabricTool) — queries the NetworkOps SQL endpoint
+- **Orchestrator Agent** (gpt-4.1-mini + ConnectedAgentTool × 2) — the model itself builds execution plans, decomposes queries, calls sub-agents iteratively, correlates results, and synthesizes the final answer
+- **Finance Sub-Agent** (gpt-4.1-mini + FabricTool) — queries the Finance semantic model (5 tables: Customers, Circuits, Invoices, SLA_Tiers, Credits)
+- **NetworkOps Sub-Agent** (gpt-4.1-mini + FabricTool) — queries the NetworkOps SQL endpoint (5 tables: incidents, outages, circuit_telemetry, change_requests, regions)
 - The orchestrator model handles: execution planning, query decomposition, multi-turn sub-agent calls, cross-domain correlation (via circuit_id/customer_id/incident_id), and consolidation
 - No local classification or synthesis — the Foundry agent does all reasoning server-side
 
 ## Live demo prompts (recommended order)
 
-1. Finance-oriented:
-   - "What is the total revenue?"
-2. Network-oriented:
-   - "What was our average MTTR for P1 incidents in the West region?"
-3. Cross-domain:
-   - "Show me circuits that breached SLA and estimate total credit liability."
-4. What-if:
-   - "If we improve MTTR by 20%, what could be the impact on SLA credits?"
+1. Cross-domain — Root cause financial impact:
+   - "Which root causes of network incidents are costing us the most in SLA credits? Show total credit amount, average MTTR, and affected customer count per root cause."
+2. Cross-domain — Customer risk scorecard:
+   - "Build a risk scorecard for our top 5 revenue customers: combine their financial exposure (outstanding AR, credits issued) with their network reliability (incident count, average MTTR, outage hours). Flag any needing executive attention."
+3. Cross-domain — MTTR what-if savings:
+   - "If we reduced average MTTR by 20%, estimate how many SLA breaches would have been prevented and the annual credit savings. Break down by SLA tier."
+4. Cross-domain — Proactive telemetry risk:
+   - "Identify circuits with degraded telemetry health (high latency or packet loss) that belong to Platinum or Gold SLA tier customers. What's the total MRR at risk and potential credit exposure?"
+5. Network ops — P1 MTTR:
+   - "For resolved P1-Critical incidents in the West region, what is the average MTTR? Show the top 5 slowest incidents."
+6. Finance — Outstanding AR:
+   - "Which customers have the highest outstanding AR over 90 days? Show amounts and days outstanding."
 
 ## Fallback behavior for degraded data-agent responses
 

@@ -1,37 +1,40 @@
 # DataAgentFoundry
 
-**AI Orchestrator Agent Demo** — routing questions across two Microsoft Fabric Data Agents via Azure AI Foundry.
+**AI Orchestrator Agent Demo** — routing questions across two Microsoft Fabric Data Agents via Azure AI Foundry using ConnectedAgentTool.
 
 ## Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────┐
 │                    User Question                         │
-│   "Which circuit outages caused SLA credit exposure?"   │
+│   "Which root causes cost us the most in SLA credits?"  │
 └─────────────────────────────────────────────────────────┘
                           │
                           ▼
 ┌─────────────────────────────────────────────────────────┐
-│              Orchestrator Agent (gpt-5-mini)             │
-│   • Analyzes question intent                            │
-│   • Routes to appropriate data agent(s) via FunctionTool│
-│   • Synthesizes cross-domain answers                    │
-│   • Performs advanced reasoning                         │
+│       Orchestrator Agent (gpt-4.1-mini)                  │
+│   • Builds execution plan per question                  │
+│   • Decomposes cross-domain queries                     │
+│   • Calls sub-agents via ConnectedAgentTool             │
+│   • Correlates results across domains                   │
+│   • Synthesizes consolidated answer with reasoning      │
 └─────────────────────────────────────────────────────────┘
               │                         │
               ▼                         ▼
 ┌──────────────────────┐  ┌──────────────────────┐
 │  Finance Sub-Agent   │  │ NetworkOps Sub-Agent  │
-│  (gpt-4o + FabricTool│  │ (gpt-4o + FabricTool) │
+│  (gpt-4.1-mini +     │  │ (gpt-4.1-mini +       │
+│   FabricTool)        │  │  FabricTool)          │
 │                      │  │                      │
 │  → Fabric Finance    │  │  → Fabric NetworkOps │
 │    Data Agent        │  │    Data Agent         │
 │  (Semantic Model)    │  │  (Lakehouse SQL)     │
 │                      │  │                      │
-│  • Revenue           │  │  • Incidents         │
-│  • Invoices          │  │  • Outages           │
-│  • SLA Credits       │  │  • Telemetry         │
-│  • Contracts         │  │  • Change Requests   │
+│  • Customers (200)   │  │  • Incidents (3000)  │
+│  • Circuits (1500)   │  │  • Outages (800)     │
+│  • Invoices (5000)   │  │  • Telemetry (10000) │
+│  • SLA Tiers (5)     │  │  • Change Reqs (600) │
+│  • Credits (463)     │  │  • Regions (8)       │
 └──────────────────────┘  └──────────────────────┘
 ```
 
@@ -40,27 +43,35 @@
 A mid-size enterprise network services provider where finance and network ops teams need a single AI agent that can reason across both domains.
 
 **Cross-domain questions the orchestrator handles:**
-- *"Show me all circuits that breached their SLA last quarter and the total credit liability."*
-- *"What's our top-10 revenue-at-risk customer list based on recurring outages?"*
-- *"If we improved MTTR by 20%, how much would we save in SLA credits annually?"*
+- *"Which root causes of network incidents are costing us the most in SLA credits?"*
+- *"Build a risk scorecard for our top 5 revenue customers combining financial exposure with network reliability."*
+- *"If we reduced average MTTR by 20%, estimate how many SLA breaches would have been prevented and the annual credit savings."*
+- *"Identify circuits with degraded telemetry health that belong to Platinum or Gold SLA tier customers. What's the total MRR at risk?"*
 
 ## Project Structure
 
 ```
-├── data/                    # Synthetic data generation
-│   ├── generate_data.py     # Data generator script
-│   └── output/              # Generated CSVs
-├── docs/                    # Demo script & reference docs
-├── fabric/                  # Fabric workspace artifacts
-│   ├── semantic-model/      # TMDL (finance model)
-│   ├── lakehouse/           # SQL scripts & notebooks
-│   └── data-agents/         # Agent configurations
-├── orchestrator/            # FastAPI server + Agent SDK
-│   ├── main.py              # Server, orchestrator agent, /chat endpoint
-│   └── tools.py             # Sub-agent pattern with FabricTool
-├── frontend/                # Web chat UI (served by FastAPI)
-│   └── index.html           # Single-page chat with reasoning trace
-└── infra/                   # Bicep templates (Foundry resources)
+├── data/                         # Synthetic data generation
+│   ├── generate_data.py          # Data generator script (SEED=42)
+│   └── output/                   # Generated CSVs
+├── docs/                         # Demo script & reference docs
+│   ├── demo-script.md            # Full demo walkthrough
+│   └── FABRIC_ENDPOINTS.md       # Fabric endpoint IDs & validation
+├── fabric/                       # Fabric workspace artifacts
+│   ├── semantic-model/           # TMDL (finance model)
+│   ├── lakehouse/                # SQL scripts & notebooks
+│   └── data-agents/              # Agent configurations & instructions
+├── orchestrator/                  # FastAPI server + Agent SDK
+│   ├── main.py                   # FastAPI server, /chat & /health endpoints
+│   ├── orchestration_agent.py    # OrchestratorAgent class (ConnectedAgentTool)
+│   └── requirements.txt          # Python dependencies
+├── frontend/                      # Web chat UI (served by FastAPI)
+│   └── index.html                # Single-page chat with reasoning trace
+├── scripts/                       # Test & utility scripts
+│   ├── test_demo_queries.py      # Run all 6 demo queries with timing
+│   ├── test_harness.py           # 12-test validation suite
+│   └── create_semantic_model.py  # Fabric semantic model setup
+└── infra/                         # Bicep templates (Foundry resources)
 ```
 
 ## Prerequisites
@@ -72,15 +83,6 @@ A mid-size enterprise network services provider where finance and network ops te
 - `.env` file with Foundry endpoint and agent IDs (see below)
 
 ## Quick Start
-
-### MCP (direct Fabric Data Agent) path
-- Install MCP client dependency: `pip install mcp`
-- Configure command (env var `FABRIC_MCP_CMD`) pointing to Fabric Data Agent MCP server. Example:
-  ```powershell
-  $env:FABRIC_MCP_CMD = '["fabric-data-agent-mcp-server", "--workspace-id", "<workspaceId>", "--agent-id", "<agentId>"]'
-  ```
-- Start orchestrator (see below). It will prefer MCP tools when `USE_MCP_DIRECT=1`.
-
 
 ```bash
 # 1. Create and activate virtual environment
@@ -99,19 +101,16 @@ python main.py
 
 Or just tell Copilot: **"start the demo"** — see [copilot-instructions.md](copilot-instructions.md).
 
-> 🔧 Speed tip: set `USE_MCP_DIRECT=1` to bypass gpt-4o sub-agent hops and call the Fabric Data Agent via MCP directly. Keep `query_*_agent` as fallback.
-
 ## Key Constraints
 
 - **Fabric Data Agents** require delegated user identity (OBO). Managed identity and service principals are not supported for semantic model agents.
-- **gpt-5-mini** cannot use the `fabric_dataagent` tool type. The orchestrator uses gpt-5-mini with FunctionTool; sub-agents use gpt-4o with FabricTool.
+- The orchestrator uses **gpt-4.1-mini** with ConnectedAgentTool; sub-agents use **gpt-4.1-mini** with FabricTool.
 - The app runs locally where `DefaultAzureCredential` picks up the Azure CLI user credential.
 
 ## Environment Variables (`.env`)
 
 ```
 FOUNDRY_PROJECT_ENDPOINT=https://...services.ai.azure.com/api/projects/...
-AZURE_OPENAI_DEPLOYMENT=gpt-5-mini
 ORCHESTRATOR_AGENT_ID=asst_...
 FINANCE_SUB_AGENT_ID=asst_...
 NETWORKOPS_SUB_AGENT_ID=asst_...

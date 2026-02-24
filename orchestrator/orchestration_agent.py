@@ -4,9 +4,9 @@ Uses ConnectedAgentTool so the orchestrator model itself builds execution plans,
 decomposes queries, calls sub-agents iteratively, and consolidates results.
 
 Architecture (Foundry-native orchestration):
-  Orchestrator Agent (gpt-4o + ConnectedAgentTool)
-    ├── Finance Sub-Agent      (gpt-4o + FabricTool → Semantic Model)
-    └── NetworkOps Sub-Agent   (gpt-4o + FabricTool → SQL Endpoint)
+  Orchestrator Agent (gpt-4.1-mini + ConnectedAgentTool)
+    ├── Finance Sub-Agent      (gpt-4.1-mini + FabricTool → Semantic Model)
+    └── NetworkOps Sub-Agent   (gpt-4.1-mini + FabricTool → SQL Endpoint)
 
 The orchestrator model:
   1. Analyses the user question and builds an execution plan
